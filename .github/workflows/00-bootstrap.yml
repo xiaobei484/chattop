@@ -1,0 +1,37 @@
+name: bootstrap-import
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 下载源码 bundle
+        run: |
+          curl -fsSL -o /tmp/chattop.bundle "https://aka.doubaocdn.com/s/9XmJVaWRI6"
+          ls -lh /tmp/chattop.bundle
+          git bundle verify /tmp/chattop.bundle
+
+      - name: 合并完整源码到 main
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          git config user.name "chattop"
+          git config user.email "chattop@users.noreply.github.com"
+          git fetch /tmp/chattop.bundle "refs/heads/main:refs/heads/imported"
+          git checkout imported
+          git merge --allow-unrelated-histories -s ours origin/main \
+            -m "merge: 接入 chattop 1.0.0 完整源码（客户端界面 / 服务端接口 / 安全中心 / CI）"
+          git log --oneline -3
+          git push --force "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" imported:main
