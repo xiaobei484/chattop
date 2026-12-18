@@ -14,7 +14,7 @@ public static class WsEndpoint
     private const int RateLimitCount = 60;
     private static readonly TimeSpan RateLimitWindow = TimeSpan.FromSeconds(10);
 
-    public static async Task HandleAsync(HttpContext ctx, ChatHub hub, Data.IStore store, Services.TokenService tokens, AppSettings cfg)
+    public static async Task HandleAsync(HttpContext ctx, ChatHub hub, IStore store, TokenService tokens, AppSettings cfg)
     {
         if (!ctx.WebSockets.IsWebSocketRequest)
         {
@@ -23,7 +23,7 @@ public static class WsEndpoint
             return;
         }
 
-        var payload = tokens.Verify(ctx.Request.Query["token"], Services.TokenService.KindSession);
+        var payload = tokens.Verify(ctx.Request.Query["token"], TokenService.KindSession);
         if (payload is null)
         {
             ctx.Response.StatusCode = 401;
@@ -38,7 +38,7 @@ public static class WsEndpoint
             await ctx.Response.WriteAsync("no user");
             return;
         }
-        if (account.Status == Data.UserStatus.Frozen)
+        if (account.Status == UserStatus.Frozen)
         {
             ctx.Response.StatusCode = 403;
             await ctx.Response.WriteAsync("frozen");
@@ -74,21 +74,29 @@ public static class WsEndpoint
 
         var buffer = new byte[MaxMessageBytes];
         var stamps = new ConcurrentQueue<long>();
+        var live = true;
 
         try
         {
-            while (ws.State == WebSocketState.Open)
+            while (live && ws.State == WebSocketState.Open)
             {
                 using var ms = new MemoryStream();
                 WebSocketReceiveResult result;
                 do
                 {
                     result = await ws.ReceiveAsync(buffer, ctx.RequestAborted);
-                    if (result.MessageType == WebSocketMessageType.Close) goto done;
+                    if (result.MessageType == WebSocketMessageType.Close) { live = false; break; }
                     ms.Write(buffer, 0, result.Count);
-                    if (ms.Length > MaxMessageBytes) { await ws.CloseAsync(WebSocketCloseStatus.MessageTooBig, "too big", CancellationToken.None); goto done; }
+                    if (ms.Length > MaxMessageBytes)
+                    {
+                        await ws.CloseAsync(WebSocketCloseStatus.MessageTooBig, "too big", CancellationToken.None);
+                        live = false;
+                        break;
+                    }
                 }
                 while (!result.EndOfMessage);
+
+                if (!live) break;
 
                 // 简单限流：10 秒内最多 60 条
                 var now = Stopwatch.GetTimestamp();
@@ -97,7 +105,8 @@ public static class WsEndpoint
                 if (stamps.Count > RateLimitCount)
                 {
                     await hub.KickAsync(account.UserId, "消息太频繁，请稍后再试");
-                    goto done;
+                    live = false;
+                    break;
                 }
 
                 var text = Encoding.UTF8.GetString(ms.ToArray());
@@ -112,7 +121,6 @@ public static class WsEndpoint
         catch (WebSocketException) { }
         finally
         {
-        done:
             hub.Remove(account.UserId, connId);
             if (!hub.IsOnline(account.UserId))
             {
@@ -127,7 +135,7 @@ public static class WsEndpoint
         }
     }
 
-    private static async Task DispatchAsync(Envelope env, Data.UserAccount me, ChatHub hub, Data.IStore store)
+    private static async Task DispatchAsync(Envelope env, UserAccount me, ChatHub hub, IStore store)
     {
         // 发件人一律以服务端为准，客户端传什么都不信
         env.From = me.UserId;
