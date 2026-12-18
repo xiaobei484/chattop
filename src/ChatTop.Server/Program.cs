@@ -18,8 +18,8 @@ builder.Services.AddSingleton<TicketService>();
 builder.Services.AddSingleton<ChatHub>();
 
 var app = builder.Build();
+var store = app.Services.GetRequiredService<IStore>();
 
-// Render 等反向代理后面：只信任代理转发的头
 var forwarded = new ForwardedHeadersOptions
 {
     ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto
