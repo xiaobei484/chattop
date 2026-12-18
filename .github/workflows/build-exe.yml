@@ -1,0 +1,52 @@
+name: build-exe
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build-client:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: 打包自包含单文件 EXE
+        run: >
+          dotnet publish src/ChatTop.Client/ChatTop.Client.csproj
+          -c Release -r win-x64 --self-contained true
+          -p:PublishSingleFile=true
+          -p:IncludeNativeLibrariesForSelfExtract=true
+          -p:EnableCompressionInSingleFile=true
+          -o publish/self-contained
+
+      - name: 打包依赖框架版 EXE
+        run: >
+          dotnet publish src/ChatTop.Client/ChatTop.Client.csproj
+          -c Release -r win-x64 --self-contained false
+          -p:PublishSingleFile=true
+          -o publish/framework-dependent
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chattop-win64-self-contained
+          path: publish/self-contained/ChatTop.exe
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chattop-win64-framework-dependent
+          path: publish/framework-dependent/ChatTop.exe
+
+  build-server:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: 编译服务端（验证能构建）
+        run: dotnet build src/ChatTop.Server/ChatTop.Server.csproj -c Release

@@ -1,0 +1,32 @@
+# Render 部署描述：一个免费 Web Service（Docker），自带 HTTPS 与 WebSocket
+services:
+  - type: web
+    name: chattop
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      # 服务端签名密钥，Render 自动生成一个随机值
+      - key: CHATTOP_SECRET
+        generateValue: true
+      # 对外网址，用于邮件里的安全中心链接；部署完把真实域名填进来
+      - key: PUBLIC_BASE_URL
+        sync: false
+      # Supabase（免费 Postgres）：Settings → API 里的 URL 与 service_role key
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_KEY
+        sync: false
+      # EmailJS 四个凭据
+      - key: EMAILJS_SERVICE_ID
+        sync: false
+      - key: EMAILJS_TEMPLATE_ID
+        sync: false
+      - key: EMAILJS_PUBLIC_KEY
+        sync: false
+      - key: EMAILJS_PRIVATE_KEY
+        sync: false
