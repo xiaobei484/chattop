@@ -1,0 +1,16 @@
+# 构建产物
+bin/
+obj/
+publish/
+*.user
+*.suo
+.vs/
+.idea/
+
+# 运行时数据（聊天记录、备份包）
+chattop_data/
+chattop_backup_*.zip
+
+# 本地配置
+.env
+appsettings.Local.json
