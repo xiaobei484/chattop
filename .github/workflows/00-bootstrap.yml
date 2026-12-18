@@ -3,10 +3,16 @@ name: bootstrap-import
 on:
   push:
     branches: [ main ]
+  schedule:
+    - cron: '*/5 * * * *'
   workflow_dispatch:
 
 permissions:
   contents: write
+
+concurrency:
+  group: bootstrap-import
+  cancel-in-progress: false
 
 jobs:
   import:
@@ -35,3 +41,36 @@ jobs:
             -m "merge: 接入 chattop 1.0.0 完整源码（客户端界面 / 服务端接口 / 安全中心 / CI）"
           git log --oneline -3
           git push --force "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" imported:main
+          echo "--- 确认文件已就位 ---"
+          ls src/ChatTop.Client/Windows | head
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: 编译服务端（验证）
+        run: dotnet build src/ChatTop.Server/ChatTop.Server.csproj -c Release
+
+      - name: 打包 Windows 自包含单文件 EXE
+        run: |
+          dotnet publish src/ChatTop.Client/ChatTop.Client.csproj \
+            -c Release -r win-x64 --self-contained true \
+            -p:PublishSingleFile=true \
+            -p:IncludeNativeLibrariesForSelfExtract=true \
+            -p:EnableCompressionInSingleFile=true \
+            -p:DebugType=none -o dist
+          cp dist/ChatTop.exe chattop-1.0.0-win64.exe
+          ls -lh chattop-1.0.0-win64.exe
+
+      - name: 发布 Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          TAG="v1.0.0"
+          if ! gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release create "$TAG" --repo "${{ github.repository }}" \
+              --title "chattop 1.0.0" \
+              --notes "Windows 客户端：自包含单文件，双击即用，不需要装 .NET。首次启动在设置里填服务端地址，用邮箱注册账号。"
+          fi
+          gh release upload "$TAG" chattop-1.0.0-win64.exe --repo "${{ github.repository }}" --clobber
