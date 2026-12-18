@@ -50,3 +50,42 @@ jobs:
           dotnet-version: '8.0.x'
       - name: 编译服务端（验证能构建）
         run: dotnet build src/ChatTop.Server/ChatTop.Server.csproj -c Release
+
+  release:
+    needs: [ build-client, build-server ]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: chattop-win64-self-contained
+          path: dist/self-contained
+      - uses: actions/download-artifact@v4
+        with:
+          name: chattop-win64-framework-dependent
+          path: dist/framework-dependent
+
+      - name: 整理文件名
+        run: |
+          cp dist/self-contained/ChatTop.exe chattop-1.0.0-win64.exe
+          cp dist/framework-dependent/ChatTop.exe chattop-1.0.0-win64-framework.exe
+          ls -lh chattop-1.0.0-win64*.exe
+
+      - name: 发布到 Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="v1.0.0"
+          if ! gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release create "$TAG" --repo "${{ github.repository }}" \
+              --title "chattop 1.0.0" \
+              --notes "Windows 客户端 EXE。
+
+          - chattop-1.0.0-win64.exe：自包含单文件，双击即用，不需要装 .NET
+          - chattop-1.0.0-win64-framework.exe：依赖框架版，体积小，需先装 .NET 8 桌面运行时
+
+          首次启动在设置里填服务端地址（默认 wss://localhost:5000），账号用邮箱注册。"
+          fi
+          gh release upload "$TAG" chattop-1.0.0-win64.exe chattop-1.0.0-win64-framework.exe \
+            --repo "${{ github.repository }}" --clobber
