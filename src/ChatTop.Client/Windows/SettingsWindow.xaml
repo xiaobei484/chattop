@@ -1,0 +1,102 @@
+<Window x:Class="ChatTop.Client.Windows.SettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="设置" Height="640" Width="470"
+        WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+        ResizeMode="NoResize" WindowStartupLocation="CenterOwner"
+        FontFamily="{StaticResource AppFont}">
+
+    <Border Margin="14" CornerRadius="14" Background="{StaticResource PanelBrush}">
+        <Border.Effect>
+            <DropShadowEffect BlurRadius="26" ShadowDepth="2" Opacity="0.18" Color="#1E3C64" />
+        </Border.Effect>
+
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="46" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+
+            <Grid Grid.Row="0" Background="Transparent" MouseLeftButtonDown="TitleBar_MouseDown">
+                <TextBlock Text="设置" Margin="20,0,0,0" VerticalAlignment="Center" FontSize="13"
+                           Foreground="{StaticResource TextBrush}" FontWeight="SemiBold" />
+                <Button Style="{StaticResource TitleButton}" Content="✕" HorizontalAlignment="Right"
+                        Margin="0,0,10,0" Click="Close_Click" />
+            </Grid>
+
+            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel Margin="22,0,22,20">
+
+                    <TextBlock Text="账号" FontSize="12" Foreground="{StaticResource SubTextBrush}" Margin="2,0,0,6" />
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <Grid>
+                                <TextBlock x:Name="IdText" FontSize="13" Foreground="{StaticResource TextBrush}" />
+                                <TextBlock x:Name="EmailText" FontSize="12" Foreground="{StaticResource SubTextBrush}"
+                                           HorizontalAlignment="Right" />
+                            </Grid>
+                            <TextBlock x:Name="StatusText" FontSize="11.5" Foreground="{StaticResource SubTextBrush}"
+                                       Margin="0,8,0,0" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Border>
+
+                    <TextBlock Text="个性签名（最多 40 字）" FontSize="12" Foreground="{StaticResource SubTextBrush}"
+                               Margin="2,16,0,6" />
+                    <Border Background="{StaticResource InputBrush}" BorderBrush="{StaticResource LineBrush}"
+                            BorderThickness="1" CornerRadius="9" Height="38" Padding="12,0">
+                        <TextBox x:Name="SignatureBox" Style="{StaticResource InputBox}" MaxLength="40" />
+                    </Border>
+                    <Button Content="保存签名" Style="{StaticResource GhostButton}" HorizontalAlignment="Left"
+                            Margin="0,8,0,0" Click="SaveSignature_Click" />
+
+                    <TextBlock Text="离线自动回复" FontSize="12" Foreground="{StaticResource SubTextBrush}"
+                               Margin="2,18,0,6" />
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <CheckBox x:Name="AutoReplyCheck" Content="不在线时自动回一句" FontSize="12.5"
+                                      Foreground="{StaticResource TextBrush}" />
+                            <Border Background="{StaticResource InputBrush}" BorderBrush="{StaticResource LineBrush}"
+                                    BorderThickness="1" CornerRadius="9" Padding="10,8" Margin="0,10,0,0">
+                                <TextBox x:Name="AutoReplyBox" BorderThickness="0" Background="Transparent"
+                                         MaxLength="100" TextWrapping="Wrap" Height="52" AcceptsReturn="True"
+                                         VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top"
+                                         Style="{StaticResource InputBox}" />
+                            </Border>
+                            <TextBlock Text="只对单聊生效，且只是即时回执：对方那条原消息仍然不会补发。"
+                                       FontSize="10.5" Foreground="{StaticResource SubTextBrush}" Margin="2,8,0,0"
+                                       TextWrapping="Wrap" />
+                            <Button Content="保存自动回复" Style="{StaticResource GhostButton}" HorizontalAlignment="Left"
+                                    Margin="0,8,0,0" Click="SaveAutoReply_Click" />
+                        </StackPanel>
+                    </Border>
+
+                    <TextBlock Text="备份与迁移" FontSize="12" Foreground="{StaticResource SubTextBrush}"
+                               Margin="2,18,0,6" />
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <TextBlock x:Name="DirText" FontSize="11" Foreground="{StaticResource SubTextBrush}"
+                                       TextWrapping="Wrap" />
+                            <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                <Button Content="导出全部记录（ZIP）" Style="{StaticResource GhostButton}"
+                                        Click="Export_Click" Margin="0,0,8,0" />
+                                <Button Content="导入备份" Style="{StaticResource GhostButton}" Click="Import_Click" />
+                            </StackPanel>
+                            <TextBlock Text="换电脑：新设备登录后，把 ZIP 拖进主窗口就能恢复聊天记录、通讯录和群信息。"
+                                       FontSize="10.5" Foreground="{StaticResource SubTextBrush}" Margin="2,10,0,0"
+                                       TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Border>
+
+                    <TextBlock x:Name="TipText" FontSize="11.5" Foreground="SeaGreen" Margin="2,14,0,0"
+                               TextWrapping="Wrap" />
+
+                    <StackPanel Orientation="Horizontal" Margin="0,18,0,0">
+                        <Button Content="账号安全（浏览器打开）" Style="{StaticResource GhostButton}"
+                                Click="Security_Click" Margin="0,0,8,0" />
+                        <Button Content="退出登录" Style="{StaticResource GhostButton}" Click="Logout_Click" />
+                    </StackPanel>
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
+    </Border>
+</Window>

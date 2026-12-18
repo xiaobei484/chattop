@@ -1,0 +1,247 @@
+using System.IO;
+using System.IO.Compression;
+using System.Text;
+using System.Text.Json;
+using ChatTop.Client.Models;
+using ChatTop.Shared;
+
+namespace ChatTop.Client.Services;
+
+/// <summary>
+/// 本地存储：一会话一 JSON，通讯录/群/资料各一个文件。
+/// 服务端不存聊天记录，换设备靠导出 ZIP、导入 ZIP。
+/// </summary>
+public class LocalStore
+{
+    private static readonly JsonSerializerOptions Pretty = new(ChatJson.Options) { WriteIndented = true };
+
+    public string Dir { get; }
+
+    public LocalStore(string dir)
+    {
+        Dir = dir;
+        Directory.CreateDirectory(Dir);
+    }
+
+    public string ProfilePath => Path.Combine(Dir, "_profile.json");
+    public string ContactsPath => Path.Combine(Dir, "_contacts.json");
+    public string GroupsPath => Path.Combine(Dir, "_groups.json");
+
+    public static string ConversationKey(string userId, bool isGroup) => (isGroup ? "g_" : "u_") + userId;
+
+    private string ConversationPath(string key) => Path.Combine(Dir, SafeName(key) + ".json");
+
+    private static string SafeName(string name)
+    {
+        var sb = new StringBuilder();
+        foreach (var c in name)
+            sb.Append(Path.GetInvalidFileNameChars().Contains(c) ? '_' : c);
+        return sb.ToString();
+    }
+
+    // ---------- 资料 ----------
+
+    public ProfileData? LoadProfile() => ReadJson<ProfileData>(ProfilePath);
+
+    public void SaveProfile(ProfileData profile) => WriteJson(ProfilePath, profile);
+
+    // ---------- 通讯录 ----------
+
+    public List<ContactRecord> LoadContacts() => ReadJson<List<ContactRecord>>(ContactsPath) ?? new List<ContactRecord>();
+
+    public void SaveContacts(IEnumerable<ContactRecord> contacts) => WriteJson(ContactsPath, contacts.ToList());
+
+    public void UpsertContact(ContactRecord contact)
+    {
+        var list = LoadContacts();
+        list.RemoveAll(c => c.UserId == contact.UserId);
+        list.Add(contact);
+        SaveContacts(list);
+    }
+
+    // ---------- 群 ----------
+
+    public List<GroupRecord> LoadGroups() => ReadJson<List<GroupRecord>>(GroupsPath) ?? new List<GroupRecord>();
+
+    public void SaveGroups(IEnumerable<GroupRecord> groups) => WriteJson(GroupsPath, groups.ToList());
+
+    public void UpsertGroup(GroupRecord group)
+    {
+        var list = LoadGroups();
+        list.RemoveAll(g => g.GroupId == group.GroupId);
+        list.Add(group);
+        SaveGroups(list);
+    }
+
+    // ---------- 会话消息 ----------
+
+    public List<MessageRecord> LoadMessages(string key) =>
+        ReadJson<List<MessageRecord>>(ConversationPath(key)) ?? new List<MessageRecord>();
+
+    public void AppendMessage(string key, MessageRecord record)
+    {
+        var list = LoadMessages(key);
+        if (!string.IsNullOrEmpty(record.MsgId) && list.Any(m => m.MsgId == record.MsgId)) return;
+        list.Add(record);
+        WriteJson(ConversationPath(key), list);
+    }
+
+    public void ReplaceMessages(string key, IEnumerable<MessageRecord> messages) =>
+        WriteJson(ConversationPath(key), messages.ToList());
+
+    public int TotalMessageCount()
+    {
+        var total = 0;
+        foreach (var file in Directory.GetFiles(Dir, "*.json"))
+        {
+            if (Path.GetFileName(file).StartsWith("_")) continue;
+            total += ReadJson<List<MessageRecord>>(file)?.Count ?? 0;
+        }
+        return total;
+    }
+
+    // ---------- 备份 ----------
+
+    /// <summary>把整个 chattop_data 压成 zip，包内保留 chattop_data/ 这一层。</summary>
+    public int ExportZip(string zipPath)
+    {
+        if (File.Exists(zipPath)) File.Delete(zipPath);
+        var count = 0;
+        using var archive = ZipFile.Open(zipPath, ZipArchiveMode.Create);
+        foreach (var file in Directory.GetFiles(Dir, "*.json"))
+        {
+            var entry = archive.CreateEntry("chattop_data/" + Path.GetFileName(file), CompressionLevel.Optimal);
+            using var es = entry.Open();
+            using var fs = File.OpenRead(file);
+            fs.CopyTo(es);
+            count++;
+        }
+        return count;
+    }
+
+    /// <summary>导入备份包：默认按 msgId/时间戳合并去重，可选覆盖。</summary>
+    public (int Added, int Files) ImportZip(string zipPath, bool overwrite)
+    {
+        var temp = Path.Combine(Path.GetTempPath(), "chattop_import_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(temp);
+        try
+        {
+            using (var archive = ZipFile.OpenRead(zipPath))
+            {
+                foreach (var entry in archive.Entries)
+                {
+                    if (entry.FullName.EndsWith("/")) continue;
+                    var name = Path.GetFileName(entry.FullName);
+                    if (!name.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) continue;
+                    if (name.Equals("_profile.json", StringComparison.OrdinalIgnoreCase)) continue; // 不覆盖本机登录态
+
+                    var target = Path.Combine(temp, SafeName(name));
+                    entry.ExtractToFile(target, true);
+                }
+            }
+
+            var files = 0;
+            var added = 0;
+
+            foreach (var file in Directory.GetFiles(temp, "*.json"))
+            {
+                var name = Path.GetFileName(file);
+                var localPath = Path.Combine(Dir, name);
+                files++;
+
+                if (name.Equals("_contacts.json", StringComparison.OrdinalIgnoreCase))
+                {
+                    var incoming = ReadJson<List<ContactRecord>>(file) ?? new List<ContactRecord>();
+                    var current = overwrite ? new List<ContactRecord>() : LoadContacts();
+                    var before = current.Count;
+                    foreach (var c in incoming)
+                    {
+                        var old = current.FirstOrDefault(x => x.UserId == c.UserId);
+                        if (old is null) current.Add(c);
+                        else
+                        {
+                            old.Remark = string.IsNullOrWhiteSpace(c.Remark) ? old.Remark : c.Remark;
+                            old.Nickname = string.IsNullOrWhiteSpace(c.Nickname) ? old.Nickname : c.Nickname;
+                            old.Signature = string.IsNullOrWhiteSpace(c.Signature) ? old.Signature : c.Signature;
+                        }
+                    }
+                    SaveContacts(current);
+                    added += current.Count - before;
+                    continue;
+                }
+
+                if (name.Equals("_groups.json", StringComparison.OrdinalIgnoreCase))
+                {
+                    var incoming = ReadJson<List<GroupRecord>>(file) ?? new List<GroupRecord>();
+                    var current = overwrite ? new List<GroupRecord>() : LoadGroups();
+                    var before = current.Count;
+                    foreach (var g in incoming)
+                    {
+                        var old = current.FirstOrDefault(x => x.GroupId == g.GroupId);
+                        if (old is null) current.Add(g);
+                        else old.Members = old.Members.Union(g.Members).ToList();
+                    }
+                    SaveGroups(current);
+                    added += current.Count - before;
+                    continue;
+                }
+
+                var messages = ReadJson<List<MessageRecord>>(file) ?? new List<MessageRecord>();
+                if (overwrite)
+                {
+                    ReplaceMessages(name[..^5], messages);
+                    added += messages.Count;
+                }
+                else
+                {
+                    var current = ReadJson<List<MessageRecord>>(localPath) ?? new List<MessageRecord>();
+                    var keys = current.Select(m => Key(m)).ToHashSet();
+                    var taken = messages.Where(m => !keys.Contains(Key(m))).ToList();
+                    if (taken.Count > 0)
+                    {
+                        current.AddRange(taken);
+                        current.Sort((a, b) => a.Ts.CompareTo(b.Ts));
+                        WriteJson(localPath, current);
+                    }
+                    added += taken.Count;
+                }
+            }
+
+            return (added, files);
+        }
+        finally
+        {
+            try { Directory.Delete(temp, true); } catch { }
+        }
+    }
+
+    private static string Key(MessageRecord m) =>
+        string.IsNullOrEmpty(m.MsgId) ? $"{m.From}|{m.Ts}|{m.Content}" : m.MsgId;
+
+    // ---------- 读写 ----------
+
+    private static T? ReadJson<T>(string path)
+    {
+        try
+        {
+            if (!File.Exists(path)) return default;
+            var text = File.ReadAllText(path, Encoding.UTF8);
+            if (string.IsNullOrWhiteSpace(text)) return default;
+            return JsonSerializer.Deserialize<T>(text, ChatJson.Options);
+        }
+        catch
+        {
+            return default;
+        }
+    }
+
+    private static void WriteJson<T>(string path, T value)
+    {
+        var dir = Path.GetDirectoryName(path);
+        if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+        var tmp = path + ".tmp";
+        File.WriteAllText(tmp, JsonSerializer.Serialize(value, Pretty), Encoding.UTF8);
+        File.Copy(tmp, path, true);
+        File.Delete(tmp);
+    }
+}

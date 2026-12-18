@@ -1,0 +1,230 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace ChatTop.Shared;
+
+/// <summary>线上协议里的 type 取值。服务端转发层只认类型，不解析业务。</summary>
+public static class MsgType
+{
+    public const string Hello = "hello";
+    public const string Chat = "chat";
+    public const string GroupChat = "group_chat";
+    public const string FriendRequest = "friend_request";
+    public const string FriendAccept = "friend_accept";
+    public const string FriendReject = "friend_reject";
+    public const string GroupInvite = "group_invite";
+    public const string GroupAccept = "group_accept";
+    public const string GroupReject = "group_reject";
+    public const string GroupJoin = "group_join";
+    public const string Presence = "presence";
+    public const string AutoReply = "auto_reply";
+    public const string System = "system";
+    public const string Ping = "ping";
+    public const string Pong = "pong";
+    public const string Error = "error";
+}
+
+/// <summary>统一消息体：{type,to,toList,from,groupId,content,ts,msgId} 加上少量可选字段。</summary>
+public class ChatMessage
+{
+    public string Type { get; set; } = "";
+    public string? To { get; set; }
+    public List<string>? ToList { get; set; }
+    public string? From { get; set; }
+    public string? FromName { get; set; }
+    public string? GroupId { get; set; }
+    public string? GroupName { get; set; }
+    public string? Content { get; set; }
+    public long Ts { get; set; }
+    public string? MsgId { get; set; }
+    public bool? IsAuto { get; set; }
+    /// <summary>presence 专用：被广播的账号。</summary>
+    public string? UserId { get; set; }
+    public bool? Online { get; set; }
+    public string? Signature { get; set; }
+    public List<string>? OnlineUsers { get; set; }
+
+    public static string NewId() => Guid.NewGuid().ToString("N")[..12];
+
+    public static long Now() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+
+    public string ToJson() => JsonSerializer.Serialize(this, ChatJson.Options);
+
+    public static ChatMessage? Parse(string json)
+    {
+        try { return JsonSerializer.Deserialize<ChatMessage>(json, ChatJson.Options); }
+        catch { return null; }
+    }
+}
+
+public static class ChatJson
+{
+    public static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web)
+    {
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
+    };
+}
+
+// ---------- 账号相关 DTO（客户端与服务端共用） ----------
+
+public class RegisterRequest
+{
+    public string UserId { get; set; } = "";
+    public string Nickname { get; set; } = "";
+    public string Email { get; set; } = "";
+    public string Password { get; set; } = "";
+}
+
+public class LoginRequest
+{
+    public string Login { get; set; } = "";          // userId 或邮箱
+    public string Password { get; set; } = "";
+    public string DeviceId { get; set; } = "";
+    public string DeviceName { get; set; } = "";
+}
+
+public class VerifyRequest
+{
+    public string TicketId { get; set; } = "";
+    public string Code { get; set; } = "";
+    public string DeviceId { get; set; } = "";
+    public string DeviceName { get; set; } = "";
+}
+
+public class LoginVerifyRequest
+{
+    public string TicketId { get; set; } = "";
+    public string Code { get; set; } = "";
+    public string DeviceId { get; set; } = "";
+    public string DeviceName { get; set; } = "";
+}
+
+public class ForgotStartRequest
+{
+    public string Email { get; set; } = "";
+}
+
+public class ForgotVerifyRequest
+{
+    public string TicketId { get; set; } = "";
+    public string Code { get; set; } = "";
+    public string NewPassword { get; set; } = "";
+}
+
+public class TokenRequest
+{
+    public string Token { get; set; } = "";
+}
+
+public class SignatureRequest
+{
+    public string Token { get; set; } = "";
+    public string Signature { get; set; } = "";
+}
+
+public class AutoReplyRequest
+{
+    public string Token { get; set; } = "";
+    public bool Enabled { get; set; }
+    public string Text { get; set; } = "";
+}
+
+public class FreezeRequest
+{
+    public string UserId { get; set; } = "";
+    public string Reason { get; set; } = "";
+}
+
+public class UnfreezeStartRequest
+{
+    public string UserId { get; set; } = "";
+    public string Email { get; set; } = "";
+}
+
+public class UnfreezeVerifyRequest
+{
+    public string TicketId { get; set; } = "";
+    public string Code { get; set; } = "";
+    public string RecoveryCode { get; set; } = "";
+    public string NewPassword { get; set; } = "";
+}
+
+public class SecLoginRequest
+{
+    public string UserId { get; set; } = "";
+    public string Email { get; set; } = "";
+}
+
+public class SecVerifyRequest
+{
+    public string TicketId { get; set; } = "";
+    public string Code { get; set; } = "";
+}
+
+public class SecActionRequest
+{
+    public string SecToken { get; set; } = "";
+    public string Action { get; set; } = "";
+    public string? Value { get; set; }
+    public string? TicketId { get; set; }
+    public string? NewEmail { get; set; }
+    public string? OldEmailCode { get; set; }
+    public string? NewEmailCode { get; set; }
+    public string? RecoveryCode { get; set; }
+    public string? NewPassword { get; set; }
+}
+
+public class SecSendCodeRequest
+{
+    public string SecToken { get; set; } = "";
+    public string NewEmail { get; set; } = "";
+}
+
+public class AccountDto
+{
+    public string UserId { get; set; } = "";
+    public string Nickname { get; set; } = "";
+    public string Email { get; set; } = "";
+    public string Signature { get; set; } = "";
+    public string Status { get; set; } = "active";
+    public bool AutoReplyEnabled { get; set; }
+    public string AutoReplyText { get; set; } = "";
+    public bool Online { get; set; }
+    public long LastSeen { get; set; }
+}
+
+public class DeviceDto
+{
+    public string DeviceId { get; set; } = "";
+    public string Name { get; set; } = "";
+    public long LastLogin { get; set; }
+    public string LastIp { get; set; } = "";
+}
+
+public class SecurityEventDto
+{
+    public string Kind { get; set; } = "";
+    public string Detail { get; set; } = "";
+    public long CreatedAt { get; set; }
+}
+
+public class ApiResult
+{
+    public bool Ok { get; set; }
+    public string Message { get; set; } = "";
+    /// <summary>登录/注册成功后签发的连接 token。</summary>
+    public string? Token { get; set; }
+    /// <summary>需要邮箱验证码时为 true，并把票据带回客户端。</summary>
+    public bool NeedCode { get; set; }
+    public string? TicketId { get; set; }
+    public string? MaskedEmail { get; set; }
+    public AccountDto? Account { get; set; }
+    public List<string>? RecoveryCodes { get; set; }
+    public List<DeviceDto>? Devices { get; set; }
+    public List<SecurityEventDto>? Events { get; set; }
+    public string? SecToken { get; set; }
+    public int RetryAfter { get; set; }
+
+    public static ApiResult Fail(string msg) => new() { Ok = false, Message = msg };
+    public static ApiResult Success(string msg = "") => new() { Ok = true, Message = msg };
+}

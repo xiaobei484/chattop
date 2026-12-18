@@ -1,0 +1,173 @@
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace ChatTop.Server.Data;
+
+/// <summary>
+/// Supabase（Postgres + PostgREST）存储。走 REST，不引 Npgsql，保持零 NuGet 依赖。
+/// 表结构见 deploy/supabase_schema.sql。
+/// 每张表只把可变字段放进 data(jsonb)，另留少量真实列用于查询与索引。
+/// </summary>
+public class SupabaseStore : IStore
+{
+    private readonly HttpClient _http;
+    private readonly string _base;
+
+    public SupabaseStore(string url, string key)
+    {
+        _base = url.TrimEnd('/') + "/rest/v1";
+        _http = new HttpClient { Timeout = TimeSpan.FromSeconds(25) };
+        _http.DefaultRequestHeaders.Add("apikey", key);
+        _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", key);
+    }
+
+    // ---------- 账号 ----------
+
+    public async Task<Account?> GetAccountAsync(string userId)
+    {
+        var row = (await SelectAsync("accounts", $"user_id=eq.{Q(userId)}&select=data&limit=1")).FirstOrDefault();
+        return row?["data"]?.Deserialize<Account>(ChatJson.Options);
+    }
+
+    public async Task<Account?> FindByEmailAsync(string email)
+    {
+        var row = (await SelectAsync("accounts", $"email=eq.{Q(email.ToLowerInvariant())}&select=data&limit=1")).FirstOrDefault();
+        return row?["data"]?.Deserialize<Account>(ChatJson.Options);
+    }
+
+    public async Task<bool> CreateAccountAsync(Account a)
+    {
+        var body = new JsonObject
+        {
+            ["user_id"] = a.UserId,
+            ["email"] = a.Email.ToLowerInvariant(),
+            ["status"] = a.Status,
+            ["token_version"] = a.TokenVersion,
+            ["data"] = ToNode(a)
+        };
+        try
+        {
+            await SendAsync(HttpMethod.Post, "accounts", body, "return=minimal");
+            return true;
+        }
+        catch (HttpRequestException ex) when (ex.Message.Contains("23505") || ex.Message.Contains("duplicate"))
+        {
+            return false;
+        }
+    }
+
+    public async Task UpdateAccountAsync(Account a)
+    {
+        var body = new JsonObject
+        {
+            ["email"] = a.Email.ToLowerInvariant(),
+            ["status"] = a.Status,
+            ["token_version"] = a.TokenVersion,
+            ["data"] = ToNode(a)
+        };
+        await SendAsync(HttpMethod.Patch, $"accounts?user_id=eq.{Q(a.UserId)}", body, "return=minimal");
+    }
+
+    // ---------- 设备 ----------
+
+    public async Task<List<Device>> ListDevicesAsync(string userId)
+    {
+        var rows = await SelectAsync("devices", $"user_id=eq.{Q(userId)}&select=data");
+        return rows.Select(r => r["data"]!.Deserialize<Device>(ChatJson.Options)!).Where(d => d != null).ToList();
+    }
+
+    public async Task UpsertDeviceAsync(Device d)
+    {
+        var body = new JsonObject { ["id"] = d.Id, ["user_id"] = d.UserId, ["data"] = ToNode(d) };
+        await SendAsync(HttpMethod.Post, "devices", body, "resolution=merge-duplicates,return=minimal");
+    }
+
+    // ---------- 邮件票据 ----------
+
+    public async Task CreateTicketAsync(MailTicket t)
+    {
+        var body = new JsonObject
+        {
+            ["id"] = t.Id,
+            ["user_id"] = t.UserId,
+            ["purpose"] = t.Purpose,
+            ["consumed"] = t.Consumed,
+            ["expires_at"] = Iso(t.ExpiresAt),
+            ["data"] = ToNode(t)
+        };
+        await SendAsync(HttpMethod.Post, "mail_tickets", body, "return=minimal");
+    }
+
+    public async Task<MailTicket?> GetTicketAsync(string id)
+    {
+        var row = (await SelectAsync("mail_tickets", $"id=eq.{Q(id)}&select=data&limit=1")).FirstOrDefault();
+        return row?["data"]?.Deserialize<MailTicket>(ChatJson.Options);
+    }
+
+    public async Task UpdateTicketAsync(MailTicket t)
+    {
+        var body = new JsonObject
+        {
+            ["consumed"] = t.Consumed,
+            ["data"] = ToNode(t)
+        };
+        await SendAsync(HttpMethod.Patch, $"mail_tickets?id=eq.{Q(t.Id)}", body, "return=minimal");
+    }
+
+    // ---------- 安全事件 ----------
+
+    public async Task AddEventAsync(SecurityEvent e)
+    {
+        var body = new JsonObject
+        {
+            ["id"] = e.Id,
+            ["user_id"] = e.UserId,
+            ["created_at"] = Iso(e.CreatedAt),
+            ["data"] = ToNode(e)
+        };
+        await SendAsync(HttpMethod.Post, "security_events", body, "return=minimal");
+    }
+
+    public async Task<List<SecurityEvent>> ListEventsAsync(string userId, int limit)
+    {
+        var rows = await SelectAsync("security_events",
+            $"user_id=eq.{Q(userId)}&select=data&order=created_at.desc&limit={limit}");
+        return rows.Select(r => r["data"]!.Deserialize<SecurityEvent>(ChatJson.Options)!).Where(e => e != null).ToList();
+    }
+
+    // ---------- 底层 ----------
+
+    private static string Q(string s) => Uri.EscapeDataString(s);
+
+    private static string Iso(long ms) => DateTimeOffset.FromUnixTimeMilliseconds(ms).UtcDateTime.ToString("O");
+
+    private static JsonNode ToNode<T>(T obj) => JsonNode.Parse(JsonSerializer.Serialize(obj, ChatJson.Options))!;
+
+    private async Task<List<JsonNode>> SelectAsync(string table, string query)
+    {
+        using var resp = await _http.GetAsync($"{_base}/{table}?{query}");
+        var text = await resp.Content.ReadAsStringAsync();
+        if (!resp.IsSuccessStatusCode)
+            throw new HttpRequestException($"Supabase {table} 查询失败 {(int)resp.StatusCode}: {text}");
+        var node = JsonNode.Parse(text);
+        return node is JsonArray arr ? arr.Select(n => n!).ToList() : new List<JsonNode>();
+    }
+
+    private async Task SendAsync(HttpMethod method, string path, JsonObject body, string prefer)
+    {
+        using var req = new HttpRequestMessage(method, $"{_base}/{path}")
+        {
+            Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json")
+        };
+        req.Headers.TryAddWithoutValidation("Prefer", prefer);
+        using var resp = await _http.SendAsync(req);
+        if (!resp.IsSuccessStatusCode)
+        {
+            var text = await resp.Content.ReadAsStringAsync();
+            throw new HttpRequestException($"Supabase {method} {path} 失败 {(int)resp.StatusCode}: {text}");
+        }
+    }
+}

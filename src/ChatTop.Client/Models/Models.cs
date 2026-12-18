@@ -1,0 +1,199 @@
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Runtime.CompilerServices;
+using System.Windows;
+using System.Windows.Media;
+
+namespace ChatTop.Client.Models;
+
+public class Notify : INotifyPropertyChanged
+{
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    protected void Set<T>(ref T field, T value, [CallerMemberName] string? name = null)
+    {
+        if (EqualityComparer<T>.Default.Equals(field, value)) return;
+        field = value;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(""));
+    }
+
+    protected void Raise([CallerMemberName] string? name = null) =>
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+}
+
+public static class Avatars
+{
+    private static readonly string[] Palette =
+    {
+        "#5B8DEF", "#F2994A", "#27AE60", "#9B51E0", "#EB5757", "#2D9CDB", "#E2B93B", "#56CCF2"
+    };
+
+    public static Brush For(string key)
+    {
+        var hash = 0;
+        foreach (var c in key) hash = unchecked(hash * 31 + c) & 0x7FFFFFFF;
+        var brush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(Palette[hash % Palette.Length]));
+        brush.Freeze();
+        return brush;
+    }
+}
+
+public class SessionItem : Notify
+{
+    public string Key { get; set; } = "";       // u_xxx / g_xxx
+    public string PeerId { get; set; } = "";
+    public bool IsGroup { get; set; }
+    public List<string> Members { get; set; } = new();
+
+    private string _title = "";
+    public string Title { get => _title; set { Set(ref _title, value); Raise(nameof(Initial)); Raise(nameof(AvatarBrush)); } }
+
+    private string _lastText = "";
+    public string LastText { get => _lastText; set => Set(ref _lastText, value); }
+
+    private long _lastTs;
+    public long LastTs
+    {
+        get => _lastTs;
+        set { Set(ref _lastTs, value); Raise(nameof(TimeText)); }
+    }
+
+    private bool _online;
+    public bool Online
+    {
+        get => _online;
+        set { Set(ref _online, value); Raise(nameof(OnlineVisibility)); }
+    }
+
+    private string _signature = "";
+    public string Signature { get => _signature; set => Set(ref _signature, value); }
+
+    public string Initial => string.IsNullOrEmpty(Title) ? "?" : Title[..1];
+    public Brush AvatarBrush => Avatars.For(IsGroup ? "group:" + PeerId : PeerId);
+    public Visibility OnlineVisibility => !IsGroup && Online ? Visibility.Visible : Visibility.Collapsed;
+    public string TimeText
+    {
+        get
+        {
+            if (LastTs <= 0) return "";
+            var t = DateTimeOffset.FromUnixTimeMilliseconds(LastTs).ToLocalTime();
+            return t.Date == DateTime.Today ? t.ToString("HH:mm") : t.ToString("MM-dd");
+        }
+    }
+}
+
+public class ContactItem : Notify
+{
+    public string UserId { get; set; } = "";
+    public string Nickname { get; set; } = "";
+
+    private string _remark = "";
+    public string Remark
+    {
+        get => _remark;
+        set { Set(ref _remark, value); Raise(nameof(DisplayName)); Raise(nameof(Initial)); }
+    }
+
+    private string _signature = "";
+    public string Signature
+    {
+        get => _signature;
+        set { Set(ref _signature, value); Raise(nameof(SubText)); }
+    }
+
+    private bool _online;
+    public bool Online
+    {
+        get => _online;
+        set { Set(ref _online, value); Raise(nameof(OnlineVisibility)); Raise(nameof(SubText)); }
+    }
+
+    public string DisplayName => string.IsNullOrWhiteSpace(Remark) ? (string.IsNullOrWhiteSpace(Nickname) ? UserId : Nickname) : Remark;
+    public string SubText => !string.IsNullOrWhiteSpace(Signature) ? Signature : (Online ? "在线" : "离线");
+    public string Initial => string.IsNullOrEmpty(DisplayName) ? "?" : DisplayName[..1];
+    public Brush AvatarBrush => Avatars.For(UserId);
+    public Visibility OnlineVisibility => Online ? Visibility.Visible : Visibility.Collapsed;
+}
+
+public class ChatGroup : Notify
+{
+    public string GroupId { get; set; } = "";
+
+    private string _name = "";
+    public string Name { get => _name; set { Set(ref _name, value); Raise(nameof(Initial)); } }
+
+    private List<string> _members = new();
+    public List<string> Members
+    {
+        get => _members;
+        set { Set(ref _members, value); Raise(nameof(MemberCountText)); }
+    }
+
+    public string Initial => string.IsNullOrEmpty(Name) ? "群" : Name[..1];
+    public Brush AvatarBrush => Avatars.For("group:" + GroupId);
+    public string MemberCountText => $"{Members.Count} 人";
+}
+
+public class MessageItem
+{
+    public string From { get; set; } = "";
+    public string FromName { get; set; } = "";
+    public string Content { get; set; } = "";
+    public long Ts { get; set; }
+    public bool IsMine { get; set; }
+    public bool IsAuto { get; set; }
+
+    public string TimeText => Ts > 0
+        ? DateTimeOffset.FromUnixTimeMilliseconds(Ts).ToLocalTime().ToString("HH:mm")
+        : "";
+
+    public string NameText => IsMine ? "" : FromName;
+    public Visibility NameVisibility => IsMine || string.IsNullOrWhiteSpace(FromName) ? Visibility.Collapsed : Visibility.Visible;
+    public HorizontalAlignment Alignment => IsMine ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+    public Brush BubbleBrush => IsMine ? new SolidColorBrush(Color.FromRgb(0x1E, 0x9F, 0xFF)) : Brushes.White;
+    public Brush ForeBrush => IsMine ? Brushes.White : new SolidColorBrush(Color.FromRgb(0x2B, 0x33, 0x3B));
+    public Visibility AutoVisibility => IsAuto ? Visibility.Visible : Visibility.Collapsed;
+}
+
+// ---------- 本地文件结构 ----------
+
+public class MessageRecord
+{
+    public string From { get; set; } = "";
+    public string FromName { get; set; } = "";
+    public string Content { get; set; } = "";
+    public long Ts { get; set; }
+    public string Type { get; set; } = "chat";
+    public string MsgId { get; set; } = "";
+    public bool IsAuto { get; set; }
+}
+
+public class ContactRecord
+{
+    public string UserId { get; set; } = "";
+    public string Remark { get; set; } = "";
+    public string Nickname { get; set; } = "";
+    public string Signature { get; set; } = "";
+}
+
+public class GroupRecord
+{
+    public string GroupId { get; set; } = "";
+    public string Name { get; set; } = "";
+    public List<string> Members { get; set; } = new();
+}
+
+public class ProfileData
+{
+    public string UserId { get; set; } = "";
+    public string Nickname { get; set; } = "";
+    public string Email { get; set; } = "";
+    public string Token { get; set; } = "";
+    public string Signature { get; set; } = "";
+    public bool AutoReplyEnabled { get; set; }
+    public string AutoReplyText { get; set; } = "";
+    public bool AutoLogin { get; set; }
+    /// <summary>离线时改的自动回复先存本地，连上服务器后自动提交一次。</summary>
+    public bool PendingAutoReply { get; set; }
+}

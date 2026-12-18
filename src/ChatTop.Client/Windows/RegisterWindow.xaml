@@ -1,0 +1,80 @@
+<Window x:Class="ChatTop.Client.Windows.RegisterWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="注册 chattop" Height="640" Width="400"
+        WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+        ResizeMode="NoResize" WindowStartupLocation="CenterOwner"
+        FontFamily="{StaticResource AppFont}">
+
+    <Border Margin="14" CornerRadius="14" Background="{StaticResource PanelBrush}">
+        <Border.Effect>
+            <DropShadowEffect BlurRadius="26" ShadowDepth="2" Opacity="0.18" Color="#1E3C64" />
+        </Border.Effect>
+
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="42" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+
+            <Grid Grid.Row="0" Background="Transparent" MouseLeftButtonDown="TitleBar_MouseDown">
+                <TextBlock Text="注册新账号" Margin="18,0,0,0" VerticalAlignment="Center"
+                           Foreground="{StaticResource SubTextBrush}" FontSize="12" />
+                <Button Style="{StaticResource TitleButton}" Content="✕" HorizontalAlignment="Right"
+                        Margin="0,0,8,0" Click="Close_Click" />
+            </Grid>
+
+            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel Margin="30,0,30,20">
+
+                    <TextBlock Text="创建你的 chattop 账号" FontSize="18" FontWeight="SemiBold"
+                               Foreground="{StaticResource TextBrush}" />
+                    <TextBlock Text="账号全局唯一，邮箱用于收验证码与找回密码" FontSize="11.5"
+                               Foreground="{StaticResource SubTextBrush}" Margin="0,4,0,14" />
+
+                    <TextBlock Text="账号（英文 / 数字 / 下划线，3-20 位）" FontSize="11.5"
+                               Foreground="{StaticResource SubTextBrush}" Margin="2,0,0,5" />
+                    <Border Background="{StaticResource InputBrush}" BorderBrush="{StaticResource LineBrush}"
+                            BorderThickness="1" CornerRadius="9" Height="38" Padding="12,0">
+                        <TextBox x:Name="UserBox" Style="{StaticResource InputBox}" MaxLength="20" />
+                    </Border>
+
+                    <TextBlock Text="昵称" FontSize="11.5" Foreground="{StaticResource SubTextBrush}" Margin="2,10,0,5" />
+                    <Border Background="{StaticResource InputBrush}" BorderBrush="{StaticResource LineBrush}"
+                            BorderThickness="1" CornerRadius="9" Height="38" Padding="12,0">
+                        <TextBox x:Name="NickBox" Style="{StaticResource InputBox}" MaxLength="20" />
+                    </Border>
+
+                    <TextBlock Text="邮箱" FontSize="11.5" Foreground="{StaticResource SubTextBrush}" Margin="2,10,0,5" />
+                    <Border Background="{StaticResource InputBrush}" BorderBrush="{StaticResource LineBrush}"
+                            BorderThickness="1" CornerRadius="9" Height="38" Padding="12,0">
+                        <TextBox x:Name="EmailBox" Style="{StaticResource InputBox}" MaxLength="80" />
+                    </Border>
+
+                    <TextBlock Text="密码（至少 8 位）" FontSize="11.5" Foreground="{StaticResource SubTextBrush}" Margin="2,10,0,5" />
+                    <Border Background="{StaticResource InputBrush}" BorderBrush="{StaticResource LineBrush}"
+                            BorderThickness="1" CornerRadius="9" Height="38" Padding="12,0">
+                        <PasswordBox x:Name="PwdBox" Style="{StaticResource InputPassword}" MaxLength="64" />
+                    </Border>
+
+                    <Button x:Name="SendButton" Content="发送邮箱验证码" Style="{StaticResource PrimaryButton}"
+                            Margin="0,16,0,0" Click="SendCode_Click" />
+
+                    <StackPanel x:Name="CodePanel" Visibility="Collapsed" Margin="0,14,0,0">
+                        <TextBlock x:Name="CodeTip" FontSize="11.5" Foreground="{StaticResource SubTextBrush}"
+                                   TextWrapping="Wrap" Margin="2,0,0,5" />
+                        <Border Background="{StaticResource InputBrush}" BorderBrush="{StaticResource LineBrush}"
+                                BorderThickness="1" CornerRadius="9" Height="38" Padding="12,0">
+                            <TextBox x:Name="CodeBox" Style="{StaticResource InputBox}" MaxLength="6" />
+                        </Border>
+                        <Button x:Name="CompleteButton" Content="完成注册" Style="{StaticResource PrimaryButton}"
+                                Margin="0,10,0,0" Click="Complete_Click" />
+                    </StackPanel>
+
+                    <TextBlock x:Name="StatusText" FontSize="11.5" Foreground="#E05555" Margin="2,10,0,0"
+                               TextWrapping="Wrap" />
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
+    </Border>
+</Window>

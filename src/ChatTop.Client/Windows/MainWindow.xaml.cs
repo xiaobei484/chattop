@@ -1,0 +1,767 @@
+using System.Collections.ObjectModel;
+using System.Diagnostics;
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
+using ChatTop.Client.Models;
+using ChatTop.Client.Services;
+using ChatTop.Shared;
+using Microsoft.Win32;
+
+namespace ChatTop.Client.Windows;
+
+public partial class MainWindow : Window
+{
+    public ObservableCollection<SessionItem> Sessions { get; } = new();
+    public ObservableCollection<ContactItem> Contacts { get; } = new();
+    public ObservableCollection<ChatGroup> Groups { get; } = new();
+
+    private readonly Dictionary<string, ChatWindow> _chatWindows = new();
+    private DispatcherTimer? _toastTimer;
+    private int _tab;
+
+    /// <summary>退出登录时置 true：关窗不退出整个程序。</summary>
+    public bool LoggingOut { get; set; }
+
+    public MainWindow()
+    {
+        InitializeComponent();
+
+        Session.Main = this;
+        NickText.Text = Session.Nickname;
+        AvatarText.Text = Session.Nickname.Length > 0 ? Session.Nickname[..1] : "C";
+
+        SessionList.ItemsSource = Sessions;
+        ContactList.ItemsSource = Contacts;
+        GroupList.ItemsSource = Groups;
+
+        LoadAll();
+
+        Session.Ws.MessageReceived += OnWsMessage;
+        Session.Ws.StateChanged += OnWsState;
+
+        SetTab(0);
+        SetSubTab(false);
+
+        ConnDot.Fill = Session.Ws.Connected
+            ? (Brush)FindResource("OnlineBrush")
+            : new SolidColorBrush(Color.FromRgb(0xE2, 0xB9, 0x3B));
+        ConnText.Text = Session.Ws.Connected ? "已连接" : "连接中…";
+
+        Loaded += async (_, _) => await PushPendingAutoReplyAsync();
+    }
+
+    // ================= 本地数据 =================
+
+    private void LoadAll()
+    {
+        Contacts.Clear();
+        Groups.Clear();
+        Sessions.Clear();
+
+        foreach (var c in Session.Store.LoadContacts())
+            Contacts.Add(ToContactVm(c));
+
+        foreach (var g in Session.Store.LoadGroups())
+            Groups.Add(ToGroupVm(g));
+
+        foreach (var c in Contacts)
+            EnsureSession(LocalStore.ConversationKey(c.UserId, false), c.DisplayName, false, c.UserId, c.Signature, c.Online);
+
+        foreach (var g in Groups)
+            EnsureSession(LocalStore.ConversationKey(g.GroupId, true), g.Name, true, g.GroupId, "", false);
+
+        foreach (var s in Sessions.ToList())
+            RefreshPreview(s);
+
+        ResortSessions();
+        UpdateEmptyState();
+    }
+
+    private static ContactItem ToContactVm(ContactRecord r) => new()
+    {
+        UserId = r.UserId,
+        Nickname = r.Nickname,
+        Remark = r.Remark,
+        Signature = r.Signature
+    };
+
+    private static ChatGroup ToGroupVm(GroupRecord g) => new()
+    {
+        GroupId = g.GroupId,
+        Name = g.Name,
+        Members = new List<string>(g.Members)
+    };
+
+    private void RefreshPreview(SessionItem s)
+    {
+        var messages = Session.Store.LoadMessages(s.Key);
+        if (messages.Count == 0) return;
+        var last = messages[^1];
+        s.LastText = last.IsAuto ? "[自动回复] " + last.Content : last.Content;
+        s.LastTs = last.Ts;
+    }
+
+    private void UpdateEmptyState()
+    {
+        SessionEmpty.Visibility = Sessions.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private SessionItem EnsureSession(string key, string title, bool isGroup, string peerId, string signature, bool online)
+    {
+        var session = Sessions.FirstOrDefault(s => s.Key == key);
+        if (session is null)
+        {
+            session = new SessionItem
+            {
+                Key = key,
+                Title = title,
+                IsGroup = isGroup,
+                PeerId = peerId,
+                Signature = signature,
+                Online = online
+            };
+            if (isGroup)
+            {
+                var group = Groups.FirstOrDefault(g => g.GroupId == peerId);
+                session.Members = group?.Members.ToList() ?? new List<string>();
+            }
+            Sessions.Add(session);
+        }
+        else
+        {
+            session.Title = title;
+            session.Signature = signature;
+            if (!isGroup) session.Online = online;
+            if (isGroup)
+            {
+                var group = Groups.FirstOrDefault(g => g.GroupId == peerId);
+                if (group is not null) session.Members = group.Members.ToList();
+            }
+        }
+        UpdateEmptyState();
+        return session;
+    }
+
+    private void ResortSessions()
+    {
+        var ordered = Sessions.OrderByDescending(s => s.LastTs).ToList();
+        for (var i = 0; i < ordered.Count; i++)
+        {
+            var index = Sessions.IndexOf(ordered[i]);
+            if (index != i) Sessions.Move(index, i);
+        }
+    }
+
+    private void TouchSession(string key, string title, bool isGroup, string peerId,
+        string lastText, long ts, bool isAuto = false)
+    {
+        var session = EnsureSession(key, title, isGroup, peerId, "", false);
+        if (!string.IsNullOrEmpty(lastText))
+        {
+            session.LastText = isAuto ? "[自动回复] " + lastText : lastText;
+            session.LastTs = ts;
+        }
+
+        var index = Sessions.IndexOf(session);
+        if (index > 0) Sessions.Move(index, 0);
+    }
+
+    // ================= WebSocket =================
+
+    private void OnWsMessage(ChatMessage msg) =>
+        Dispatcher.BeginInvoke(new Action(() => HandleMessage(msg)));
+
+    private void OnWsState(bool connected) => Dispatcher.BeginInvoke(new Action(() =>
+    {
+        ConnDot.Fill = connected
+            ? (Brush)FindResource("OnlineBrush")
+            : new SolidColorBrush(Color.FromRgb(0xE2, 0xB9, 0x3B));
+        ConnText.Text = connected ? "已连接" : "连接中…";
+
+        if (connected) _ = PushPendingAutoReplyAsync();
+        else
+        {
+            foreach (var c in Contacts) c.Online = false;
+            foreach (var s in Sessions) s.Online = false;
+        }
+    }));
+
+    private void HandleMessage(ChatMessage m)
+    {
+        switch (m.Type)
+        {
+            case MsgType.Hello:
+                ApplyOnlineSnapshot(m.OnlineUsers);
+                break;
+            case MsgType.Presence:
+                SetOnline(m.UserId ?? "", m.Online == true);
+                break;
+            case MsgType.Chat:
+                ReceiveChat(m);
+                break;
+            case MsgType.AutoReply:
+                ReceiveChat(m, true);
+                break;
+            case MsgType.GroupChat:
+                ReceiveGroup(m);
+                break;
+            case MsgType.FriendRequest:
+                HandleFriendRequest(m);
+                break;
+            case MsgType.FriendAccept:
+                HandleFriendAccept(m);
+                break;
+            case MsgType.FriendReject:
+                ShowToast($"{m.FromName ?? m.From} 拒绝了你的好友申请");
+                break;
+            case MsgType.GroupInvite:
+                HandleGroupInvite(m);
+                break;
+            case MsgType.GroupAccept:
+                HandleGroupAccept(m);
+                break;
+            case MsgType.GroupReject:
+                ShowToast($"{m.FromName ?? m.From} 拒绝了群邀请");
+                break;
+            case MsgType.System:
+            case MsgType.Error:
+                ShowToast(m.Content ?? "");
+                break;
+        }
+    }
+
+    private void ApplyOnlineSnapshot(List<string>? online)
+    {
+        var set = online?.ToHashSet(StringComparer.OrdinalIgnoreCase) ?? new HashSet<string>();
+        foreach (var c in Contacts) c.Online = set.Contains(c.UserId);
+        foreach (var s in Sessions.Where(s => !s.IsGroup)) s.Online = set.Contains(s.PeerId);
+    }
+
+    private void SetOnline(string userId, bool online)
+    {
+        if (string.IsNullOrEmpty(userId)) return;
+        var contact = Contacts.FirstOrDefault(c => c.UserId.Equals(userId, StringComparison.OrdinalIgnoreCase));
+        if (contact is not null) contact.Online = online;
+
+        var session = Sessions.FirstOrDefault(s => !s.IsGroup && s.PeerId.Equals(userId, StringComparison.OrdinalIgnoreCase));
+        if (session is not null) session.Online = online;
+
+        var key = LocalStore.ConversationKey(userId, false);
+        if (_chatWindows.TryGetValue(key, out var window)) window.SetOnline(online);
+    }
+
+    private void ReceiveChat(ChatMessage m, bool isAuto = false)
+    {
+        var from = (m.From ?? "").Trim().ToLowerInvariant();
+        if (from.Length == 0 || from == Session.UserId) return;
+
+        var contact = EnsureContact(from, m.FromName ?? from);
+        var key = LocalStore.ConversationKey(from, false);
+        var ts = m.Ts > 0 ? m.Ts : ChatMessage.Now();
+
+        var record = new MessageRecord
+        {
+            From = from,
+            FromName = m.FromName ?? contact.DisplayName,
+            Content = m.Content ?? "",
+            Ts = ts,
+            Type = isAuto ? MsgType.AutoReply : MsgType.Chat,
+            MsgId = m.MsgId ?? "",
+            IsAuto = isAuto
+        };
+
+        Session.Store.AppendMessage(key, record);
+        TouchSession(key, contact.DisplayName, false, from, record.Content, ts, isAuto);
+
+        if (_chatWindows.TryGetValue(key, out var window)) window.AppendRecord(record);
+    }
+
+    private void ReceiveGroup(ChatMessage m)
+    {
+        var groupId = (m.GroupId ?? "").Trim();
+        if (groupId.Length == 0) return;
+        if ((m.From ?? "") == Session.UserId) return;
+
+        var group = Groups.FirstOrDefault(g => g.GroupId == groupId);
+        if (group is null)
+        {
+            var record = new GroupRecord
+            {
+                GroupId = groupId,
+                Name = m.GroupName ?? "群聊",
+                Members = (m.ToList ?? new List<string>()).Distinct().ToList()
+            };
+            if (!record.Members.Contains(Session.UserId)) record.Members.Add(Session.UserId);
+            Session.Store.UpsertGroup(record);
+            group = ToGroupVm(record);
+            Groups.Add(group);
+        }
+
+        var key = LocalStore.ConversationKey(groupId, true);
+        var ts = m.Ts > 0 ? m.Ts : ChatMessage.Now();
+        var message = new MessageRecord
+        {
+            From = m.From ?? "",
+            FromName = m.FromName ?? m.From ?? "",
+            Content = m.Content ?? "",
+            Ts = ts,
+            Type = MsgType.GroupChat,
+            MsgId = m.MsgId ?? ""
+        };
+
+        Session.Store.AppendMessage(key, message);
+        TouchSession(key, group.Name, true, groupId, message.Content, ts);
+
+        if (_chatWindows.TryGetValue(key, out var window)) window.AppendRecord(message);
+    }
+
+    private ContactItem EnsureContact(string userId, string nickname)
+    {
+        var contact = Contacts.FirstOrDefault(c => c.UserId.Equals(userId, StringComparison.OrdinalIgnoreCase));
+        if (contact is not null) return contact;
+
+        var record = new ContactRecord { UserId = userId, Nickname = nickname, Remark = "" };
+        Session.Store.UpsertContact(record);
+        contact = ToContactVm(record);
+        Contacts.Add(contact);
+        return contact;
+    }
+
+    private void HandleFriendRequest(ChatMessage m)
+    {
+        var from = m.From ?? "";
+        if (from.Length == 0) return;
+
+        var answer = MessageBox.Show(
+            $"{m.FromName ?? from}（{from}）申请加你为好友，是否同意？",
+            "好友申请", MessageBoxButton.YesNo, MessageBoxImage.Question);
+
+        if (answer == MessageBoxResult.Yes)
+        {
+            var contact = EnsureContact(from, m.FromName ?? from);
+            var key = LocalStore.ConversationKey(from, false);
+            EnsureSession(key, contact.DisplayName, false, from, contact.Signature, true);
+            SendMessage(new ChatMessage { Type = MsgType.FriendAccept, To = from, Content = "" });
+            ShowToast($"已同意 {contact.DisplayName} 的好友申请");
+        }
+        else
+        {
+            SendMessage(new ChatMessage { Type = MsgType.FriendReject, To = from, Content = "" });
+        }
+    }
+
+    private void HandleFriendAccept(ChatMessage m)
+    {
+        var from = m.From ?? "";
+        if (from.Length == 0) return;
+        var contact = EnsureContact(from, m.FromName ?? from);
+        var key = LocalStore.ConversationKey(from, false);
+        EnsureSession(key, contact.DisplayName, false, from, contact.Signature, true);
+        ShowToast($"{contact.DisplayName} 已同意你的好友申请");
+    }
+
+    private void HandleGroupInvite(ChatMessage m)
+    {
+        var from = m.From ?? "";
+        var groupId = m.GroupId ?? "";
+        if (from.Length == 0 || groupId.Length == 0) return;
+
+        var name = string.IsNullOrWhiteSpace(m.GroupName) ? groupId : m.GroupName!;
+        var answer = MessageBox.Show(
+            $"{m.FromName ?? from} 邀请你加入群「{name}」，是否加入？",
+            "群邀请", MessageBoxButton.YesNo, MessageBoxImage.Question);
+
+        if (answer != MessageBoxResult.Yes)
+        {
+            SendMessage(new ChatMessage { Type = MsgType.GroupReject, To = from, GroupId = groupId });
+            return;
+        }
+
+        var members = (m.ToList ?? new List<string>()).ToList();
+        if (!members.Contains(from)) members.Add(from);
+        if (!members.Contains(Session.UserId)) members.Add(Session.UserId);
+
+        var record = new GroupRecord { GroupId = groupId, Name = name, Members = members };
+        Session.Store.UpsertGroup(record);
+        var existing = Groups.FirstOrDefault(g => g.GroupId == groupId);
+        if (existing is null) Groups.Add(ToGroupVm(record));
+        else { existing.Name = name; existing.Members = members; }
+
+        EnsureSession(LocalStore.ConversationKey(groupId, true), name, true, groupId, "", false);
+        SendMessage(new ChatMessage
+        {
+            Type = MsgType.GroupAccept,
+            To = from,
+            GroupId = groupId,
+            GroupName = name
+        });
+        ShowToast($"已加入群「{name}」");
+    }
+
+    private void HandleGroupAccept(ChatMessage m)
+    {
+        var groupId = m.GroupId ?? "";
+        var user = m.From ?? "";
+        if (groupId.Length == 0 || user.Length == 0) return;
+
+        var record = Session.Store.LoadGroups().FirstOrDefault(g => g.GroupId == groupId);
+        if (record is null) return;
+        if (!record.Members.Contains(user)) record.Members.Add(user);
+        Session.Store.UpsertGroup(record);
+
+        var vm = Groups.FirstOrDefault(g => g.GroupId == groupId);
+        if (vm is not null) vm.Members = record.Members.ToList();
+
+        var session = Sessions.FirstOrDefault(s => s.IsGroup && s.PeerId == groupId);
+        if (session is not null) session.Members = record.Members.ToList();
+
+        ShowToast($"{m.FromName ?? user} 加入了群「{record.Name}」");
+    }
+
+    private async void SendMessage(ChatMessage msg)
+    {
+        msg.From = Session.UserId;
+        msg.FromName = Session.Nickname;
+        msg.Ts = ChatMessage.Now();
+        msg.MsgId ??= ChatMessage.NewId();
+
+        if (!await Session.Ws.SendAsync(msg))
+            ShowToast("当前未连接服务器，这条消息没有发出");
+    }
+
+    public MessageRecord? SendChatMessage(string key, bool isGroup, string peerId, string content, List<string> members)
+    {
+        var msg = new ChatMessage
+        {
+            Type = isGroup ? MsgType.GroupChat : MsgType.Chat,
+            Content = content
+        };
+
+        if (isGroup)
+        {
+            msg.GroupId = peerId;
+            msg.GroupName = Sessions.FirstOrDefault(s => s.Key == key)?.Title ?? "";
+            msg.ToList = members.Where(u => u != Session.UserId).Distinct().ToList();
+        }
+        else
+        {
+            msg.To = peerId;
+        }
+
+        msg.From = Session.UserId;
+        msg.FromName = Session.Nickname;
+        msg.Ts = ChatMessage.Now();
+        msg.MsgId = ChatMessage.NewId();
+
+        var record = new MessageRecord
+        {
+            From = Session.UserId,
+            FromName = Session.Nickname,
+            Content = content,
+            Ts = msg.Ts,
+            Type = msg.Type,
+            MsgId = msg.MsgId
+        };
+
+        Session.Store.AppendMessage(key, record);
+        TouchSession(key, Sessions.FirstOrDefault(s => s.Key == key)?.Title ?? peerId, isGroup, peerId, content, msg.Ts);
+
+        _ = SendOrWarnAsync(msg);
+        return record;
+    }
+
+    private async Task SendOrWarnAsync(ChatMessage msg)
+    {
+        if (!await Session.Ws.SendAsync(msg))
+            ShowToast("当前未连接服务器，这条消息只存在本地，没有发出");
+    }
+
+    // ================= 界面交互 =================
+
+    private void TitleBar_MouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ButtonState == MouseButtonState.Pressed) DragMove();
+    }
+
+    private void Minimize_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
+
+    private void Close_Click(object sender, RoutedEventArgs e) => Close();
+
+    protected override void OnClosed(EventArgs e)
+    {
+        Session.Ws.MessageReceived -= OnWsMessage;
+        Session.Ws.StateChanged -= OnWsState;
+        foreach (var window in _chatWindows.Values.ToList()) window.Close();
+        Session.Ws.Stop();
+        Session.Main = null;
+        base.OnClosed(e);
+        if (!LoggingOut) Application.Current.Shutdown();
+    }
+
+    private void SetTab(int index)
+    {
+        _tab = index;
+        MessagePage.Visibility = index == 0 ? Visibility.Visible : Visibility.Collapsed;
+        ContactPage.Visibility = index == 1 ? Visibility.Visible : Visibility.Collapsed;
+        SpacePage.Visibility = index == 2 ? Visibility.Visible : Visibility.Collapsed;
+
+        var primary = (Brush)FindResource("PrimaryBrush");
+        var sub = (Brush)FindResource("SubTextBrush");
+        var transparent = Brushes.Transparent;
+
+        TabMsgText.Foreground = index == 0 ? primary : sub;
+        TabMsgText.FontWeight = index == 0 ? FontWeights.SemiBold : FontWeights.Normal;
+        TabMsgLine.Background = index == 0 ? primary : transparent;
+
+        TabContactText.Foreground = index == 1 ? primary : sub;
+        TabContactText.FontWeight = index == 1 ? FontWeights.SemiBold : FontWeights.Normal;
+        TabContactLine.Background = index == 1 ? primary : transparent;
+
+        TabSpaceText.Foreground = index == 2 ? primary : sub;
+        TabSpaceText.FontWeight = index == 2 ? FontWeights.SemiBold : FontWeights.Normal;
+        TabSpaceLine.Background = index == 2 ? primary : transparent;
+    }
+
+    private void Tab_Msg_Click(object sender, RoutedEventArgs e) => SetTab(0);
+
+    private void Tab_Contact_Click(object sender, RoutedEventArgs e) => SetTab(1);
+
+    private void Tab_Space_Click(object sender, RoutedEventArgs e) => SetTab(2);
+
+    private void SetSubTab(bool group)
+    {
+        SubFriend.Foreground = group ? (Brush)FindResource("SubTextBrush") : (Brush)FindResource("PrimaryBrush");
+        SubFriend.FontWeight = group ? FontWeights.Normal : FontWeights.SemiBold;
+        SubGroup.Foreground = group ? (Brush)FindResource("PrimaryBrush") : (Brush)FindResource("SubTextBrush");
+        SubGroup.FontWeight = group ? FontWeights.SemiBold : FontWeights.Normal;
+
+        ContactList.Visibility = group ? Visibility.Collapsed : Visibility.Visible;
+        GroupList.Visibility = group ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void SubTab_Friend_Click(object sender, RoutedEventArgs e) => SetSubTab(false);
+
+    private void SubTab_Group_Click(object sender, RoutedEventArgs e) => SetSubTab(true);
+
+    private void SessionList_MouseDoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (SessionList.SelectedItem is SessionItem s) OpenChat(s);
+    }
+
+    private void ContactList_MouseDoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (ContactList.SelectedItem is not ContactItem c) return;
+        var key = LocalStore.ConversationKey(c.UserId, false);
+        var session = EnsureSession(key, c.DisplayName, false, c.UserId, c.Signature, c.Online);
+        OpenChat(session);
+        _ = RefreshProfileAsync(c.UserId);
+    }
+
+    private void GroupList_MouseDoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (GroupList.SelectedItem is not ChatGroup g) return;
+        var key = LocalStore.ConversationKey(g.GroupId, true);
+        var session = EnsureSession(key, g.Name, true, g.GroupId, "", false);
+        OpenChat(session);
+    }
+
+    private async Task RefreshProfileAsync(string userId)
+    {
+        var r = await Session.Api.GetProfileAsync(userId, Session.Token);
+        if (!r.Ok || r.Account is null) return;
+
+        var contact = Contacts.FirstOrDefault(c => c.UserId == userId);
+        if (contact is null) return;
+        if (!string.IsNullOrWhiteSpace(r.Account.Nickname)) contact.Nickname = r.Account.Nickname;
+        contact.Signature = r.Account.Signature;
+        contact.Online = r.Account.Online;
+
+        var record = Session.Store.LoadContacts().FirstOrDefault(c => c.UserId == userId);
+        if (record is not null)
+        {
+            record.Nickname = contact.Nickname;
+            record.Signature = contact.Signature;
+            Session.Store.UpsertContact(record);
+        }
+
+        var session = Sessions.FirstOrDefault(s => !s.IsGroup && s.PeerId == userId);
+        if (session is not null)
+        {
+            session.Title = contact.DisplayName;
+            session.Online = contact.Online;
+        }
+    }
+
+    private void OpenChat(SessionItem s)
+    {
+        if (_chatWindows.TryGetValue(s.Key, out var existing) && existing.IsVisible)
+        {
+            existing.Activate();
+            return;
+        }
+
+        var window = new ChatWindow(s) { Owner = this };
+        _chatWindows[s.Key] = window;
+        window.Closed += (_, _) => _chatWindows.Remove(s.Key);
+        window.Show();
+    }
+
+    private void AddFriend_Click(object sender, RoutedEventArgs e) =>
+        new AddFriendWindow { Owner = this }.ShowDialog();
+
+    private void CreateGroup_Click(object sender, RoutedEventArgs e)
+    {
+        var win = new CreateGroupWindow(Contacts) { Owner = this };
+        if (win.ShowDialog() != true || win.Result is null) return;
+
+        var group = win.Result;
+        Session.Store.UpsertGroup(group);
+        Groups.Add(ToGroupVm(group));
+        var key = LocalStore.ConversationKey(group.GroupId, true);
+        var session = EnsureSession(key, group.Name, true, group.GroupId, "", false);
+        session.Members = group.Members.ToList();
+
+        SendMessage(new ChatMessage
+        {
+            Type = MsgType.GroupInvite,
+            GroupId = group.GroupId,
+            GroupName = group.Name,
+            ToList = group.Members.Where(u => u != Session.UserId).ToList(),
+            Content = ""
+        });
+
+        SetTab(1);
+        SetSubTab(true);
+        OpenChat(session);
+    }
+
+    private void OpenSecurity_Click(object sender, RoutedEventArgs e)
+    {
+        var url = Session.Config.ServerUrl.TrimEnd('/') + "/security";
+        try
+        {
+            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"打不开浏览器：{ex.Message}\n请手动访问 {url}", "chattop");
+        }
+    }
+
+    private void OpenSettings_Click(object sender, RoutedEventArgs e)
+    {
+        new SettingsWindow { Owner = this }.ShowDialog();
+        NickText.Text = Session.Nickname;
+        AvatarText.Text = Session.Nickname.Length > 0 ? Session.Nickname[..1] : "C";
+    }
+
+    private void Export_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new SaveFileDialog
+        {
+            Filter = "chattop 备份包 (*.zip)|*.zip",
+            FileName = $"chattop_backup_{DateTime.Now:yyyyMMdd_HHmm}.zip"
+        };
+        if (dialog.ShowDialog() != true) return;
+
+        try
+        {
+            var count = Session.Store.ExportZip(dialog.FileName);
+            MessageBox.Show($"已导出 {count} 个文件到：\n{dialog.FileName}", "备份完成",
+                MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show("导出失败：" + ex.Message, "chattop");
+        }
+    }
+
+    private void Window_DragOver(object sender, DragEventArgs e)
+    {
+        e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    private void Window_Drop(object sender, DragEventArgs e)
+    {
+        if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
+        if (e.Data.GetData(DataFormats.FileDrop) is not string[] files || files.Length == 0) return;
+
+        var zip = files.FirstOrDefault(f => f.EndsWith(".zip", StringComparison.OrdinalIgnoreCase));
+        if (zip is null)
+        {
+            MessageBox.Show("请拖入 chattop 导出的 .zip 备份包", "chattop");
+            return;
+        }
+        ImportBackup(zip);
+    }
+
+    public void ImportBackup(string path)
+    {
+        var choice = MessageBox.Show(
+            "导入方式：\n\n「是」= 合并（按消息去重后并入，推荐）\n「否」= 覆盖（清空当前记录后恢复）\n「取消」= 不导入",
+            "导入备份", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
+
+        if (choice == MessageBoxResult.Cancel) return;
+
+        try
+        {
+            var (added, files) = Session.Store.ImportZip(path, choice == MessageBoxResult.No);
+
+            foreach (var window in _chatWindows.Values.ToList()) window.Close();
+            _chatWindows.Clear();
+
+            LoadAll();
+            ShowToast($"导入完成：{files} 个文件，新增 {added} 条记录");
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show("导入失败：" + ex.Message, "chattop");
+        }
+    }
+
+    private async Task PushPendingAutoReplyAsync()
+    {
+        var profile = Session.Store.LoadProfile();
+        if (profile is null || !profile.PendingAutoReply) return;
+        if (!Session.Ws.Connected) return;
+
+        var r = await Session.Api.PostAsync("/api/account/autoreply", new AutoReplyRequest
+        {
+            Token = Session.Token,
+            Enabled = profile.AutoReplyEnabled,
+            Text = profile.AutoReplyText
+        });
+
+        if (r.Ok)
+        {
+            profile.PendingAutoReply = false;
+            Session.Store.SaveProfile(profile);
+            if (Session.Me is not null)
+            {
+                Session.Me.AutoReplyEnabled = profile.AutoReplyEnabled;
+                Session.Me.AutoReplyText = profile.AutoReplyText;
+            }
+        }
+    }
+
+    public void ShowToast(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return;
+        ToastText.Text = text;
+        Toast.Visibility = Visibility.Visible;
+
+        _toastTimer?.Stop();
+        _toastTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
+        _toastTimer.Tick += (_, _) =>
+        {
+            Toast.Visibility = Visibility.Collapsed;
+            _toastTimer?.Stop();
+        };
+        _toastTimer.Start();
+    }
+}

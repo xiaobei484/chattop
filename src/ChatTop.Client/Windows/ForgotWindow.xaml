@@ -1,0 +1,63 @@
+<Window x:Class="ChatTop.Client.Windows.ForgotWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="找回密码" Height="480" Width="390"
+        WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+        ResizeMode="NoResize" WindowStartupLocation="CenterOwner"
+        FontFamily="{StaticResource AppFont}">
+
+    <Border Margin="14" CornerRadius="14" Background="{StaticResource PanelBrush}">
+        <Border.Effect>
+            <DropShadowEffect BlurRadius="26" ShadowDepth="2" Opacity="0.18" Color="#1E3C64" />
+        </Border.Effect>
+
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="42" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+
+            <Grid Grid.Row="0" Background="Transparent" MouseLeftButtonDown="TitleBar_MouseDown">
+                <TextBlock Text="找回密码" Margin="18,0,0,0" VerticalAlignment="Center"
+                           Foreground="{StaticResource SubTextBrush}" FontSize="12" />
+                <Button Style="{StaticResource TitleButton}" Content="✕" HorizontalAlignment="Right"
+                        Margin="0,0,8,0" Click="Close_Click" />
+            </Grid>
+
+            <StackPanel Grid.Row="1" Margin="30,8,30,20">
+                <TextBlock Text="用注册邮箱重置密码" FontSize="18" FontWeight="SemiBold"
+                           Foreground="{StaticResource TextBrush}" />
+                <TextBlock Text="验证码会发到注册邮箱；重置后所有设备都会下线。"
+                           FontSize="11.5" Foreground="{StaticResource SubTextBrush}" Margin="0,5,0,14" TextWrapping="Wrap" />
+
+                <TextBlock Text="注册邮箱" FontSize="11.5" Foreground="{StaticResource SubTextBrush}" Margin="2,0,0,5" />
+                <Border Background="{StaticResource InputBrush}" BorderBrush="{StaticResource LineBrush}"
+                        BorderThickness="1" CornerRadius="9" Height="38" Padding="12,0">
+                    <TextBox x:Name="EmailBox" Style="{StaticResource InputBox}" MaxLength="80" />
+                </Border>
+
+                <Button x:Name="SendButton" Content="发送验证码" Style="{StaticResource PrimaryButton}"
+                        Margin="0,14,0,0" Click="Send_Click" />
+
+                <StackPanel x:Name="ResetPanel" Visibility="Collapsed" Margin="0,12,0,0">
+                    <TextBlock Text="邮箱验证码" FontSize="11.5" Foreground="{StaticResource SubTextBrush}" Margin="2,0,0,5" />
+                    <Border Background="{StaticResource InputBrush}" BorderBrush="{StaticResource LineBrush}"
+                            BorderThickness="1" CornerRadius="9" Height="38" Padding="12,0">
+                        <TextBox x:Name="CodeBox" Style="{StaticResource InputBox}" MaxLength="6" />
+                    </Border>
+
+                    <TextBlock Text="新密码（至少 8 位）" FontSize="11.5" Foreground="{StaticResource SubTextBrush}" Margin="2,10,0,5" />
+                    <Border Background="{StaticResource InputBrush}" BorderBrush="{StaticResource LineBrush}"
+                            BorderThickness="1" CornerRadius="9" Height="38" Padding="12,0">
+                        <PasswordBox x:Name="PwdBox" Style="{StaticResource InputPassword}" MaxLength="64" />
+                    </Border>
+
+                    <Button x:Name="ResetButton" Content="重置密码" Style="{StaticResource PrimaryButton}"
+                            Margin="0,12,0,0" Click="Reset_Click" />
+                </StackPanel>
+
+                <TextBlock x:Name="StatusText" FontSize="11.5" Foreground="#E05555" Margin="2,12,0,0" TextWrapping="Wrap" />
+            </StackPanel>
+        </Grid>
+    </Border>
+</Window>
