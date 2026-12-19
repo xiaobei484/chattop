@@ -116,6 +116,40 @@ public class TokenRequest
     public string Token { get; set; } = "";
 }
 
+// ---------- 聊天记录云端备份（客户端加密后上传） ----------
+
+public class SyncPutRequest
+{
+    public string Token { get; set; } = "";
+    /// <summary>会话标识，如 u_zhangsan / g_123，最多 64 字符。</summary>
+    public string ConvKey { get; set; } = "";
+    /// <summary>Base64 密文：版本号(1) + IV(12) + Tag(16) + 密文。</summary>
+    public string Cipher { get; set; } = "";
+    /// <summary>本地写入时间（毫秒），服务端据此判断新旧。</summary>
+    public long UpdatedAt { get; set; }
+}
+
+public class SyncDeleteRequest
+{
+    public string Token { get; set; } = "";
+    public string ConvKey { get; set; } = "";
+}
+
+public class BlobInfoDto
+{
+    public string ConvKey { get; set; } = "";
+    public long UpdatedAt { get; set; }
+    /// <summary>密文长度（字符），用于估算占用。</summary>
+    public int Size { get; set; }
+}
+
+public class ConversationBlobDto
+{
+    public string ConvKey { get; set; } = "";
+    public long UpdatedAt { get; set; }
+    public string Cipher { get; set; } = "";
+}
+
 public class SignatureRequest
 {
     public string Token { get; set; } = "";
@@ -224,6 +258,10 @@ public class ApiResult
     public List<SecurityEventDto>? Events { get; set; }
     public string? SecToken { get; set; }
     public int RetryAfter { get; set; }
+    /// <summary>云端备份列表。</summary>
+    public List<BlobInfoDto>? Backups { get; set; }
+    /// <summary>拉取到的单个会话密文。</summary>
+    public ConversationBlobDto? Conversation { get; set; }
 
     public static ApiResult Fail(string msg) => new() { Ok = false, Message = msg };
     public static ApiResult Success(string msg = "") => new() { Ok = true, Message = msg };
