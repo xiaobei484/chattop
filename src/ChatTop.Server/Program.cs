@@ -9,7 +9,11 @@ var settings = AppSettings.FromEnv();
 
 var builder = WebApplication.CreateBuilder(args);
 
-builder.WebHost.UseUrls($"http://0.0.0.0:{settings.Port}");
+// Docker / Render 用 PORT 环境变量；IIS（MonsterASP 这类 Windows 主机）由 ANCM 指定端口，
+// 此时不能再抢先 UseUrls，否则 IIS 转发过来会连不上。
+var envPort = Environment.GetEnvironmentVariable("PORT");
+if (!string.IsNullOrWhiteSpace(envPort))
+    builder.WebHost.UseUrls($"http://0.0.0.0:{envPort}");
 builder.Logging.ClearProviders();
 builder.Logging.AddSimpleConsole(o =>
 {
@@ -27,7 +31,7 @@ builder.Services.AddSingleton<TicketService>();
 builder.Services.AddSingleton<ChatHub>();
 builder.Services.AddSingleton<WsEndpoint>();
 
-// 安全中心可以挂 GitHub Pages（纯静态页），跨域调这里的接口。
+// 安全中心可以挂 GitHub Pages（纯静态页），跳域调这里的接口。
 // 账号接口本身就靠邮箱验证码 / secToken 鉴权，所以放开来源只影响"谁能发请求"，
 // 拿不到验证码与 token 依然办不成事；限流在服务端，不依赖来源白名单。
 builder.Services.AddCors(o => o.AddDefaultPolicy(p => p
