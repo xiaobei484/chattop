@@ -1,0 +1,36 @@
+name: add-icon
+
+# 一次性工作流：GitHub 的文件接口只收文本，二进制图标没法直接推，
+# 所以在这里把图标拉下来提交进仓库，提交完把自己删掉。
+on:
+  push:
+    paths:
+      - '.github/workflows/add-icon.yml'
+  workflow_dispatch:
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+
+      - name: 拉取图标
+        run: |
+          mkdir -p src/ChatTop.Client/assets
+          curl -sSL -o src/ChatTop.Client/assets/app.ico "https://aka.doubaocdn.com/s/zdmke573oV"
+          file src/ChatTop.Client/assets/app.ico
+          ls -l src/ChatTop.Client/assets/app.ico
+
+      - name: 提交图标并删除自己
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add src/ChatTop.Client/assets/app.ico
+          git commit -m "chore(client): 加入应用图标 app.ico"
+          git rm .github/workflows/add-icon.yml
+          git commit -m "chore(ci): 图标已落地，删掉一次性工作流"
+          git push
