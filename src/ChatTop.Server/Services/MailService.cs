@@ -55,8 +55,12 @@ public class MailService
                     ["title"] = title,
                     ["message"] = message,
                     ["code"] = code,
+                    // 模板变量双保险：EmailJS 模板里写 {{code_html}} / {{action_text}} 也能显示，
+                    // 照旧版文档建的模板不用改；多发的键对没用到它的模板无副作用。
+                    ["code_html"] = CodeHtml(code),
                     ["expiry_minutes"] = expiryMinutes.ToString(),
-                    ["action_url"] = actionUrl ?? ""
+                    ["action_url"] = actionUrl ?? "",
+                    ["action_text"] = "打开安全中心"
                 }
             };
 
@@ -83,4 +87,10 @@ public class MailService
             _gate.Release();
         }
     }
+
+    /// <summary>给模板里 {{code_html}} 用的带样式验证码块（纯内联样式，邮件客户端兼容）。</summary>
+    private static string CodeHtml(string code) =>
+        "<div style=\"font-size:28px;letter-spacing:6px;padding:12px;background:#f5f5f5;text-align:center\"><b>"
+        + System.Net.WebUtility.HtmlEncode(code)
+        + "</b></div>";
 }
