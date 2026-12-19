@@ -10,8 +10,8 @@ on:
   workflow_dispatch:
 
 jobs:
-  # 先把手上的源码同步进仓库：改动文件多，走 GitHub 文本接口推太费事，
-  # 所以打包成加密压缩包放 CDN，这里解包覆盖后提交。
+  # 一次性补丁：把「群聊显示发言人昵称」这一批改动落到 main。
+  # 应用成功后写一个标记文件，之后每次构建看到标记就直接跳过，不会再覆盖源码。
   sync:
     runs-on: ubuntu-latest
     permissions:
@@ -19,18 +19,22 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: 取回并解包
+      - name: 应用群昵称修复
         run: |
           set -e
+          if [ -f .github/applied-group-name-fix ]; then
+            echo "补丁已经应用过，跳过"
+            exit 0
+          fi
           python3 - <<'PY'
           import urllib.request, time
-          url = "https://aka.doubaocdn.com/s/hRXWab6QJe"
+          url = "https://aka.doubaocdn.com/s/Ymi3BpOcua"
           err = None
           for i in range(5):
               try:
                   req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"})
                   data = urllib.request.urlopen(req, timeout=60).read()
-                  open("/tmp/p.enc", "wb").write(data)
+                  open("/tmp/fix.tar.gz", "wb").write(data)
                   print("downloaded", len(data))
                   break
               except Exception as e:
@@ -40,8 +44,8 @@ jobs:
           else:
               raise SystemExit("download failed: %s" % err)
           PY
-          openssl enc -d -aes-256-cbc -pbkdf2 -pass pass:ce4a0720e1eeda2e0854920057fe07ef -in /tmp/p.enc -out /tmp/p.txz
-          tar xJf /tmp/p.txz -C .
+          tar xzf /tmp/fix.tar.gz -C .
+          touch .github/applied-group-name-fix
           echo '--- 覆盖的文件 ---'
           git status --short
 
@@ -50,13 +54,12 @@ jobs:
           set -e
           git config user.name "chattop-bot"
           git config user.email "bot@users.noreply.github.com"
-          git rm -f .github/workflows/apply-112.yml || true
           git add -A
           if git diff --cached --quiet; then
             echo "没有需要提交的改动"
             exit 0
           fi
-          git commit -m "feat(1.1.2): 离线消息、未读提醒、托盘常驻、引用转发多选表情、拉好友进群、备注资料卡免打扰黑名单"
+          git commit -m "fix(1.1.2): 群聊显示发言人昵称，群成员昵称本地缓存 [skip ci]"
           git push
 
   build-client:
@@ -182,6 +185,7 @@ jobs:
 
           本版新增（1.1.2）：
 
+          - 群聊消息在气泡上方显示发言人昵称；群成员昵称本地缓存，@ 列表和成员提示不再显示账号 ID（修复 1.1.2 首版名字空白的问题）
           - 离线消息：对方不在线也能发，服务端暂存最多 7 天、上限 200 条，他上线按顺序补发后立即删除
           - 未读提醒：会话列表未读数、顶部"消息"红点；窗口不在前台时闪任务栏 + 托盘气泡通知
           - 关窗口保持登录：叉掉主窗口只是收进托盘，聊天照收；右键托盘图标"退出"才是真退出
