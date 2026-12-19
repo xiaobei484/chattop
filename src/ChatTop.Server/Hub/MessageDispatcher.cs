@@ -51,8 +51,74 @@ public class MessageDispatcher
             }
         }
 
+        // 文件消息：只校验元数据，字节在 Supabase 上，这里什么都不碰
+        if (msg.Type == MsgType.File)
+        {
+            msg.FileName = (msg.FileName ?? "").Trim();
+            if (msg.FileName.Length > 200) msg.FileName = msg.FileName[..200];
+            if (string.IsNullOrWhiteSpace(msg.FileId) || !StorageService.IsValidPath(msg.FileId))
+            {
+                await conn.SendAsync(new ChatMessage
+                {
+                    Type = MsgType.Error,
+                    Content = "文件标识不对，没发出去",
+                    Ts = ChatMessage.Now()
+                }.ToJson());
+                return;
+            }
+            // 只能发自己网盘目录下的文件，别拿别人的路径瞎试
+            if (!msg.FileId.StartsWith(conn.UserId + "/", StringComparison.Ordinal))
+            {
+                await conn.SendAsync(new ChatMessage
+                {
+                    Type = MsgType.Error,
+                    Content = "这个文件不属于你，发不出去",
+                    Ts = ChatMessage.Now()
+                }.ToJson());
+                return;
+            }
+            if (string.IsNullOrWhiteSpace(msg.FileKey) || msg.FileKey.Length > 400 || msg.FileName.Length == 0)
+            {
+                await conn.SendAsync(new ChatMessage
+                {
+                    Type = MsgType.Error,
+                    Content = "文件信息不完整，没发出去",
+                    Ts = ChatMessage.Now()
+                }.ToJson());
+                return;
+            }
+        }
+
         switch (msg.Type)
         {
+            case MsgType.File:
+            {
+                var json = msg.ToJson();
+                if (!string.IsNullOrWhiteSpace(msg.GroupId) && msg.ToList is { Count: > 0 })
+                {
+                    foreach (var user in msg.ToList.Where(u => !string.IsNullOrWhiteSpace(u))
+                                                   .Select(u => u.Trim().ToLowerInvariant())
+                                                   .Distinct()
+                                                   .Where(u => u != conn.UserId))
+                    {
+                        await _hub.SendToUserAsync(user, json);
+                    }
+                }
+                else
+                {
+                    if (string.IsNullOrWhiteSpace(msg.To) || msg.To == conn.UserId) return;
+                    if (await _hub.SendToUserAsync(msg.To, json) == 0)
+                    {
+                        await conn.SendAsync(new ChatMessage
+                        {
+                            Type = MsgType.System,
+                            Content = $"对方 {msg.To} 当前不在线，文件提醒没送到（文件还在云端，等他上线再发一次）",
+                            Ts = ChatMessage.Now()
+                        }.ToJson());
+                    }
+                }
+                break;
+            }
             case MsgType.Chat:
             {
                 if (string.IsNullOrWhiteSpace(msg.To)) return;
