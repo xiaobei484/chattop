@@ -11,6 +11,10 @@ public class AppConfig
     public string DataDir { get; set; } = "";
     public string DeviceId { get; set; } = "";
     public string DeviceName { get; set; } = "";
+    /// <summary>是否把聊天记录加密备份到云端。</summary>
+    public bool CloudSync { get; set; } = true;
+    /// <summary>由登录密码派生的备份密钥（Base64，32 字节），只用于加解密本机要上传的记录。</summary>
+    public string SyncKey { get; set; } = "";
 
     public static string Root =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ChatTop");
