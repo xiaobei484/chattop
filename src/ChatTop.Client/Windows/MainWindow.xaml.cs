@@ -21,6 +21,7 @@ public partial class MainWindow : Window
 
     private readonly Dictionary<string, ChatWindow> _chatWindows = new();
     private DispatcherTimer? _toastTimer;
+    private DispatcherTimer? _spaceTimer;
     private int _tab;
 
     // ---- 好友分享 ----
@@ -65,6 +66,14 @@ public partial class MainWindow : Window
             await PushPendingAutoReplyAsync();
             BroadcastProfile();      // 一上线就把自己的昵称/头像推给好友，省得他们那边还是旧的
         };
+
+        // 好友分享：开着这个页面时，每 30 秒悄悄拉一次新动态和点赞/评论
+        _spaceTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
+        _spaceTimer.Tick += async (_, _) =>
+        {
+            if (_tab == 2 && IsActive && !_spaceLoading) await RefreshSpaceAsync();
+        };
+        _spaceTimer.Start();
     }
 
     // ================= 本地数据 =================
@@ -659,6 +668,8 @@ public partial class MainWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        _spaceTimer?.Stop();
+        _spaceTimer = null;
         Session.Ws.MessageReceived -= OnWsMessage;
         Session.Ws.StateChanged -= OnWsState;
         foreach (var window in _chatWindows.Values.ToList()) window.Close();
@@ -1289,6 +1300,61 @@ public partial class MainWindow : Window
         foreach (var c in dto.Comments)
             vm.Comments.Add(new SpaceCommentItem { UserId = c.UserId, Name = c.Name, Text = c.Text, Ts = c.Ts });
         vm.RefreshReactions();
+    }
+
+    /// <summary>定时自动刷新：只更新已有动态的赞/评论、插入新动态、去掉已删除的，不整页重刷。</summary>
+    private async Task RefreshSpaceAsync()
+    {
+        _spaceLoading = true;
+        try
+        {
+            var r = await Session.Api.GetAsync(
+                $"/api/space/feed?token={Uri.EscapeDataString(Session.Token)}&limit=40");
+            if (!r.Ok) return;   // 静默失败，下个 30 秒再试
+
+            var incoming = r.Posts ?? new List<SpacePostDto>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var hasNew = false;
+
+            foreach (var dto in incoming)
+            {
+                seen.Add(dto.Id);
+                var existing = _spacePosts.FirstOrDefault(p => string.Equals(p.Id, dto.Id, StringComparison.OrdinalIgnoreCase));
+                if (existing is not null)
+                {
+                    ApplyPostUpdate(existing, dto);
+                }
+                else
+                {
+                    _spacePosts.Add(ToPostVm(dto));
+                    hasNew = true;
+                }
+            }
+
+            // 服务端已经没有的动态（被作者删了），本地也拿掉
+            for (var i = _spacePosts.Count - 1; i >= 0; i--)
+            {
+                if (!seen.Contains(_spacePosts[i].Id)) _spacePosts.RemoveAt(i);
+            }
+
+            if (hasNew)
+            {
+                var ordered = _spacePosts.OrderByDescending(p => p.Ts).ToList();
+                _spacePosts.Clear();
+                foreach (var p in ordered) _spacePosts.Add(p);
+            }
+
+            _spaceLoaded = true;
+            UpdateSpaceEmpty();
+        }
+        catch
+        {
+            // 网络抖动不打扰用户
+        }
+        finally
+        {
+            _spaceLoading = false;
+        }
     }
 
     private void UpdateSpaceEmpty() =>
