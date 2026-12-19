@@ -1,63 +1,26 @@
 using System.Collections.Concurrent;
-using System.Net.WebSockets;
-using System.Text;
 
 namespace ChatTop.Server.Hub;
 
-public class ClientConn
-{
-    public string Id { get; } = Guid.NewGuid().ToString("N");
-    public string UserId { get; set; } = "";
-    public string DeviceId { get; set; } = "";
-    public string Nickname { get; set; } = "";
-    public WebSocket Socket { get; }
-    private readonly SemaphoreSlim _sendLock = new(1, 1);
-
-    public ClientConn(WebSocket socket) => Socket = socket;
-
-    public async Task SendAsync(string json)
-    {
-        if (Socket.State != WebSocketState.Open) return;
-        var bytes = Encoding.UTF8.GetBytes(json);
-        await _sendLock.WaitAsync();
-        try
-        {
-            if (Socket.State == WebSocketState.Open)
-                await Socket.SendAsync(bytes, WebSocketMessageType.Text, true, CancellationToken.None);
-        }
-        catch { /* 连接已断，交给接收循环收尾 */ }
-        finally { _sendLock.Release(); }
-    }
-
-    public async Task CloseAsync(string reason)
-    {
-        try
-        {
-            if (Socket.State is WebSocketState.Open or WebSocketState.CloseReceived)
-                await Socket.CloseAsync(WebSocketCloseStatus.NormalClosure, reason, CancellationToken.None);
-        }
-        catch { }
-    }
-}
-
 /// <summary>
 /// 在线表 + 转发。内存里只有"谁在线"，不存任何聊天内容。
+/// 连接可以是 WebSocket，也可以是长轮询，这里一视同仁。
 /// </summary>
 public class ChatHub
 {
-    private readonly ConcurrentDictionary<string, ConcurrentDictionary<string, ClientConn>> _online =
+    private readonly ConcurrentDictionary<string, ConcurrentDictionary<string, IConn>> _online =
         new(StringComparer.OrdinalIgnoreCase);
 
     public int OnlineCount => _online.Values.Sum(v => v.Count);
 
     public bool IsOnline(string userId) =>
-        _online.TryGetValue(userId, out var set) && set.Any(kv => kv.Value.Socket.State == WebSocketState.Open);
+        _online.TryGetValue(userId, out var set) && set.Any(kv => kv.Value.IsOpen);
 
     public List<string> OnlineUsers() => _online.Keys.Where(IsOnline).ToList();
 
-    public async Task RegisterAsync(ClientConn conn)
+    public async Task RegisterAsync(IConn conn)
     {
-        var set = _online.GetOrAdd(conn.UserId, _ => new ConcurrentDictionary<string, ClientConn>());
+        var set = _online.GetOrAdd(conn.UserId, _ => new ConcurrentDictionary<string, IConn>());
         set[conn.Id] = conn;
 
         // 上线时给本人一份当前在线快照，重连后状态立刻重建
@@ -72,7 +35,7 @@ public class ChatHub
         await BroadcastPresenceAsync(conn.UserId, true);
     }
 
-    public async Task UnregisterAsync(ClientConn conn)
+    public async Task UnregisterAsync(IConn conn)
     {
         if (_online.TryGetValue(conn.UserId, out var set))
         {
@@ -103,7 +66,7 @@ public class ChatHub
         var count = 0;
         foreach (var conn in set.Values)
         {
-            if (conn.Socket.State != WebSocketState.Open) continue;
+            if (!conn.IsOpen) continue;
             await conn.SendAsync(json);
             count++;
         }
@@ -116,7 +79,7 @@ public class ChatHub
         foreach (var conn in set.Values.ToList())
         {
             await conn.CloseAsync(reason);
-            try { conn.Socket.Abort(); } catch { }
+            try { conn.Abort(); } catch { }
         }
         _online.TryRemove(userId, out _);
         await BroadcastPresenceAsync(userId, false);

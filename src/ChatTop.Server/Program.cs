@@ -9,8 +9,8 @@ var settings = AppSettings.FromEnv();
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Docker / Render 用 PORT 环境变量；IIS（MonsterASP 这类 Windows 主机）由 ANCM 指定端口，
-// 此时不能再抢先 UseUrls，否则 IIS 转发过来会连不上。
+// Docker / Render / SnapDeploy 用 PORT 环境变量；IIS（MonsterASP 这类 Windows 主机）由 ANCM 指定端口，
+// 此时不能再抢着 UseUrls，否则 IIS 转发过来会连不上。
 var envPort = Environment.GetEnvironmentVariable("PORT");
 if (!string.IsNullOrWhiteSpace(envPort))
     builder.WebHost.UseUrls($"http://0.0.0.0:{envPort}");
@@ -29,9 +29,10 @@ builder.Services.AddSingleton<TokenService>();
 builder.Services.AddSingleton<MailService>();
 builder.Services.AddSingleton<TicketService>();
 builder.Services.AddSingleton<ChatHub>();
+builder.Services.AddSingleton<MessageDispatcher>();
 builder.Services.AddSingleton<WsEndpoint>();
 
-// 安全中心可以挂 GitHub Pages（纯静态页），跳域调这里的接口。
+// 安全中心可以挂 GitHub Pages（纯静态页），跨域调这里的接口。
 // 账号接口本身就靠邮箱验证码 / secToken 鉴权，所以放开来源只影响"谁能发请求"，
 // 拿不到验证码与 token 依然办不成事；限流在服务端，不依赖来源白名单。
 builder.Services.AddCors(o => o.AddDefaultPolicy(p => p
@@ -41,7 +42,7 @@ builder.Services.AddCors(o => o.AddDefaultPolicy(p => p
 
 var app = builder.Build();
 
-// Render 在反向代理后面，真实客户端 IP 从 X-Forwarded-For 取
+// 反向代理后面，真实客户端 IP 从 X-Forwarded-For 取
 app.UseForwardedHeaders(new ForwardedHeadersOptions
 {
     ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto,
@@ -64,6 +65,7 @@ app.UseCors();
 app.MapApi();
 app.MapSyncApi();
 app.MapAccountApi();
+app.MapImApi();   // HTTP 长轮询传输层（不给 WebSocket 的主机走这条）
 
 var ws = app.Services.GetRequiredService<WsEndpoint>();
 app.Map("/ws", (HttpContext ctx) => ws.HandleAsync(ctx));
@@ -87,7 +89,7 @@ a{color:#1E9FFF;text-decoration:none}
 <body><div class="card">
 <h1>chattop</h1>
 <p><span class="dot"></span>服务端运行中 · 在线 {{ONLINE}} 人 · 存储 {{DB}} · 邮件 {{MAIL}}</p>
-<p>这是 chattop 的服务端，客户端连接地址填 <code>wss://本域名/ws</code>。</p>
+<p>聊天走 HTTP 长轮询（<code>/api/im/poll</code>），WebSocket 通道仍保留。</p>
 <p style="margin-top:18px"><a href="/security">打开安全中心 →</a></p>
 </div></body></html>
 """.Replace("{{ONLINE}}", app.Services.GetRequiredService<ChatHub>().OnlineCount.ToString())

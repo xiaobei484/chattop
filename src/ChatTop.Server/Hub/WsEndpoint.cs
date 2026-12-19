@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Net.WebSockets;
 using System.Text;
 using ChatTop.Server.Data;
@@ -8,23 +7,22 @@ namespace ChatTop.Server.Hub;
 
 /// <summary>
 /// /ws：验签 → 查账号状态 → 放进在线表 → 收发转发。
-/// 转发层不落库、不解析业务，只做"看 to / toList 转发"。
+/// 转发逻辑在 MessageDispatcher 里，这里只负责 socket 这一层的收发与限流。
 /// </summary>
 public class WsEndpoint
 {
     private readonly IStore _store;
     private readonly TokenService _tokens;
     private readonly ChatHub _hub;
+    private readonly MessageDispatcher _dispatcher;
     private readonly ILogger<WsEndpoint> _log;
 
-    // 离线自动回复：同一发送方对同一离线目标 30 秒内只回一条，避免刷屏
-    private static readonly ConcurrentDictionary<string, long> AutoReplyGate = new();
-
-    public WsEndpoint(IStore store, TokenService tokens, ChatHub hub, ILogger<WsEndpoint> log)
+    public WsEndpoint(IStore store, TokenService tokens, ChatHub hub, MessageDispatcher dispatcher, ILogger<WsEndpoint> log)
     {
         _store = store;
         _tokens = tokens;
         _hub = hub;
+        _dispatcher = dispatcher;
         _log = log;
     }
 
@@ -63,7 +61,7 @@ public class WsEndpoint
         };
 
         await _hub.RegisterAsync(conn);
-        _log.LogInformation("{User} 上线，当前在线 {Count}", conn.UserId, _hub.OnlineCount);
+        _log.LogInformation("{User} 上线（WebSocket），当前在线 {Count}", conn.UserId, _hub.OnlineCount);
 
         try
         {
@@ -123,118 +121,13 @@ public class WsEndpoint
 
             try
             {
-                await DispatchAsync(conn, msg);
+                await _dispatcher.DispatchAsync(conn, msg);
             }
             catch (Exception ex)
             {
                 _log.LogWarning(ex, "处理消息失败 {Type}", msg.Type);
             }
         }
-    }
-
-    private async Task DispatchAsync(ClientConn conn, ChatMessage msg)
-    {
-        // 身份与昵称一律以服务端为准，客户端自报不可信
-        msg.From = conn.UserId;
-        msg.FromName = conn.Nickname;
-        if (msg.Ts <= 0) msg.Ts = ChatMessage.Now();
-        msg.MsgId ??= ChatMessage.NewId();
-        if (msg.Content is { Length: > 4000 }) msg.Content = msg.Content[..4000];
-        msg.To = msg.To?.Trim().ToLowerInvariant();
-
-        switch (msg.Type)
-        {
-            case MsgType.Chat:
-            {
-                if (string.IsNullOrWhiteSpace(msg.To)) return;
-                if (msg.To == conn.UserId) return;
-                var delivered = await _hub.SendToUserAsync(msg.To, msg.ToJson());
-                if (delivered == 0) await TryAutoReplyAsync(conn, msg);
-                break;
-            }
-            case MsgType.GroupChat:
-            {
-                if (msg.ToList is null || msg.ToList.Count == 0) return;
-                if (string.IsNullOrWhiteSpace(msg.GroupId)) return;
-                var json = msg.ToJson();
-                foreach (var user in msg.ToList.Where(u => !string.IsNullOrWhiteSpace(u))
-                                               .Select(u => u.Trim().ToLowerInvariant())
-                                               .Distinct()
-                                               .Where(u => u != conn.UserId))
-                {
-                    await _hub.SendToUserAsync(user, json);
-                }
-                break;
-            }
-            case MsgType.FriendRequest:
-            case MsgType.FriendAccept:
-            case MsgType.FriendReject:
-            case MsgType.GroupAccept:
-            case MsgType.GroupReject:
-            case MsgType.GroupJoin:
-            {
-                var delivered = await _hub.SendToUserAsync(msg.To, msg.ToJson());
-                if (delivered == 0)
-                {
-                    await conn.SendAsync(new ChatMessage
-                    {
-                        Type = MsgType.System,
-                        Content = $"对方 {msg.To} 当前不在线，这条{TypeName(msg.Type)}没有送达",
-                        Ts = ChatMessage.Now()
-                    }.ToJson());
-                }
-                break;
-            }
-            case MsgType.GroupInvite:
-            {
-                var targets = msg.ToList is { Count: > 0 }
-                    ? msg.ToList
-                    : msg.To is null ? new List<string>() : new List<string> { msg.To };
-                var failed = new List<string>();
-                foreach (var user in targets.Select(u => u.Trim().ToLowerInvariant()).Distinct())
-                {
-                    if (user == conn.UserId) continue;
-                    if (await _hub.SendToUserAsync(user, msg.ToJson()) == 0) failed.Add(user);
-                }
-                if (failed.Count > 0)
-                {
-                    await conn.SendAsync(new ChatMessage
-                    {
-                        Type = MsgType.System,
-                        Content = $"邀请未送达（不在线）：{string.Join("、", failed)}",
-                        Ts = ChatMessage.Now()
-                    }.ToJson());
-                }
-                break;
-            }
-            case MsgType.Ping:
-                await conn.SendAsync(new ChatMessage { Type = MsgType.Pong, Ts = ChatMessage.Now() }.ToJson());
-                break;
-        }
-    }
-
-    /// <summary>单聊目标不在线：读账号表 auto_reply，回一条即时回执（不落库、原消息仍丢）。</summary>
-    private async Task TryAutoReplyAsync(ClientConn conn, ChatMessage original)
-    {
-        if (original.To is null) return;
-        var key = $"{conn.UserId}|{original.To}";
-        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        if (AutoReplyGate.TryGetValue(key, out var last) && now - last < 30_000) return;
-
-        var target = await _store.GetAccountAsync(original.To);
-        if (target is null || !target.AutoReplyEnabled || string.IsNullOrWhiteSpace(target.AutoReplyText)) return;
-
-        AutoReplyGate[key] = now;
-        await conn.SendAsync(new ChatMessage
-        {
-            Type = MsgType.AutoReply,
-            From = target.UserId,
-            FromName = target.Nickname,
-            To = conn.UserId,
-            Content = target.AutoReplyText,
-            IsAuto = true,
-            Ts = now
-        }.ToJson());
     }
 
     private async Task TouchAsync(string userId)
@@ -248,13 +141,4 @@ public class WsEndpoint
         }
         catch { }
     }
-
-    private static string TypeName(string type) => type switch
-    {
-        MsgType.FriendRequest => "好友申请",
-        MsgType.FriendAccept => "同意好友",
-        MsgType.FriendReject => "拒绝好友",
-        MsgType.GroupJoin => "加群请求",
-        _ => "消息"
-    };
 }
