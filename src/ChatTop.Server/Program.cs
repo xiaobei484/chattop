@@ -9,7 +9,7 @@ var settings = AppSettings.FromEnv();
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Docker / Render / SnapDeploy 用 PORT 环境变量；IIS（MonsterASP 这类 Windows 主机）由 ANCM 指定端口，
+// Docker / Render 用 PORT 环境变量；IIS（MonsterASP 这类 Windows 主机）由 ANCM 指定端口，
 // 此时不能再抢着 UseUrls，否则 IIS 转发过来会连不上。
 var envPort = Environment.GetEnvironmentVariable("PORT");
 if (!string.IsNullOrWhiteSpace(envPort))
@@ -22,7 +22,8 @@ builder.Logging.AddSimpleConsole(o =>
 });
 
 builder.Services.AddSingleton(settings);
-builder.Services.AddSingleton<IStore>(_ => settings.DbReady
+// CHATTOP_DEV=1 时强制走内存库（本机自测不往线上表里写脏数据），存储桶仍用配置的 Supabase
+builder.Services.AddSingleton<IStore>(_ => settings.DbReady && !settings.DevMode
     ? new SupabaseStore(settings.SupabaseUrl, settings.SupabaseKey)
     : new MemoryStore());
 builder.Services.AddSingleton<TokenService>();
@@ -30,6 +31,7 @@ builder.Services.AddSingleton<MailService>();
 builder.Services.AddSingleton<TicketService>();
 builder.Services.AddSingleton<ChatHub>();
 builder.Services.AddSingleton<MessageDispatcher>();
+builder.Services.AddSingleton<StorageService>();
 builder.Services.AddSingleton<WsEndpoint>();
 
 // 安全中心可以挂 GitHub Pages（纯静态页），跨域调这里的接口。
@@ -42,7 +44,7 @@ builder.Services.AddCors(o => o.AddDefaultPolicy(p => p
 
 var app = builder.Build();
 
-// 反向代理后面，真实客户端 IP 从 X-Forwarded-For 取
+// Render 在反向代理后面，真实客户端 IP 从 X-Forwarded-For 取
 app.UseForwardedHeaders(new ForwardedHeadersOptions
 {
     ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto,
@@ -66,6 +68,12 @@ app.MapApi();
 app.MapSyncApi();
 app.MapAccountApi();
 app.MapImApi();   // HTTP 长轮询传输层（不给 WebSocket 的主机走这条）
+app.MapFileApi(); // 文件上传/下载的签名票据
+
+// 启动时把私有存储桶准备好，第一次传文件就不用等建桶
+var storage = app.Services.GetRequiredService<StorageService>();
+if (storage.Ready) _ = storage.EnsureBucketAsync();
+else app.Logger.LogWarning("未配置 SUPABASE_URL / SUPABASE_SERVICE_KEY：传文件功能不可用。");
 
 var ws = app.Services.GetRequiredService<WsEndpoint>();
 app.Map("/ws", (HttpContext ctx) => ws.HandleAsync(ctx));
@@ -89,7 +97,7 @@ a{color:#1E9FFF;text-decoration:none}
 <body><div class="card">
 <h1>chattop</h1>
 <p><span class="dot"></span>服务端运行中 · 在线 {{ONLINE}} 人 · 存储 {{DB}} · 邮件 {{MAIL}}</p>
-<p>聊天走 HTTP 长轮询（<code>/api/im/poll</code>），WebSocket 通道仍保留。</p>
+<p>这是 chattop 的服务端，客户端连接地址填 <code>wss://本域名/ws</code>。</p>
 <p style="margin-top:18px"><a href="/security">打开安全中心 →</a></p>
 </div></body></html>
 """.Replace("{{ONLINE}}", app.Services.GetRequiredService<ChatHub>().OnlineCount.ToString())
