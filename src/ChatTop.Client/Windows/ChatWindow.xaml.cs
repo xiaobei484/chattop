@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.IO;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Threading;
@@ -45,6 +46,10 @@ public partial class ChatWindow : Window
         FromName = string.IsNullOrWhiteSpace(record.FromName) ? record.From : record.FromName,
         Content = record.Content,
         Image = record.Image ?? "",
+        FileId = record.FileId ?? "",
+        FileName = record.FileName ?? "",
+        FileSize = record.FileSize,
+        FileKey = record.FileKey ?? "",
         Ts = record.Ts,
         IsMine = record.From == Session.UserId,
         IsAuto = record.IsAuto
@@ -143,6 +148,79 @@ public partial class ChatWindow : Window
         InputBox.Clear();
         ScrollToEnd();
         InputBox.Focus();
+    }
+
+    /// <summary>选一个文件：本地加密 → 签名直传 Supabase → 只在聊天里发一条“文件卡片”。</summary>
+    private async void File_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog { Title = "选择要发送的文件" };
+        if (dialog.ShowDialog(this) != true) return;
+
+        var (cipherPath, keyBlob, error) = await FileTransfer.EncryptAsync(dialog.FileName);
+        if (cipherPath is null) { Warn(error ?? "这个文件处理失败"); return; }
+
+        try
+        {
+            var size = new FileInfo(dialog.FileName).Length;
+            var (ticket, ticketError) = await FileTransfer.RequestTicketAsync(Session.Config.ServerUrl, Session.Token, size);
+            if (ticket is null) { Warn(ticketError ?? "服务端拒绝了这次上传"); return; }
+
+            var uploadError = await FileTransfer.UploadAsync(ticket.UploadUrl, cipherPath);
+            if (uploadError is not null) { Warn(uploadError); return; }
+
+            var record = Session.Main?.SendFileMessage(_session.Key, _session.IsGroup, _session.PeerId, _session.Members,
+                Path.GetFileName(dialog.FileName), size, ticket.Path, keyBlob);
+            if (record is null) { Warn("本地记录没写上"); return; }
+
+            _messages.Add(ToItem(record));
+            EmptyHint.Visibility = Visibility.Collapsed;
+            ScrollToEnd();
+        }
+        finally
+        {
+            try { File.Delete(cipherPath); } catch { }
+        }
+    }
+
+    /// <summary>点文件卡片：要下载地址 → 下载密文 → 本地解密 → 另存为。</summary>
+    private async void File_Download(object sender, MouseButtonEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not MessageItem item) return;
+        if (string.IsNullOrWhiteSpace(item.FileId)) return;
+        e.Handled = true;
+
+        var dialog = new Microsoft.Win32.SaveFileDialog
+        {
+            FileName = item.FileName,
+            Filter = "所有文件|*.*"
+        };
+        if (dialog.ShowDialog(this) != true) return;
+
+        var (url, error) = await FileTransfer.RequestDownloadUrlAsync(Session.Config.ServerUrl, Session.Token, item.FileId);
+        if (url is null) { Warn(error ?? "拿不到下载地址"); return; }
+
+        var (cipherPath, downloadError) = await FileTransfer.DownloadAsync(url);
+        if (cipherPath is null) { Warn(downloadError ?? "下载失败"); return; }
+
+        try
+        {
+            var (plainPath, decryptError) = await FileTransfer.DecryptAsync(cipherPath, item.FileKey);
+            if (plainPath is null) { Warn(decryptError ?? "解密失败"); return; }
+
+            try
+            {
+                File.Move(plainPath, dialog.FileName, true);
+                Warn("已保存到：\n" + dialog.FileName);
+            }
+            catch (Exception ex)
+            {
+                Warn("保存失败：" + ex.Message);
+            }
+        }
+        finally
+        {
+            try { File.Delete(cipherPath); } catch { }
+        }
     }
 
     private void Warn(string text) => MessageBox.Show(this, text, "chattop", MessageBoxButton.OK, MessageBoxImage.Information);

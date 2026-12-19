@@ -20,6 +20,19 @@
                         <Image Source="{Binding ImageBitmap}" Visibility="{Binding ImageVisibility}"
                                MaxWidth="320" MaxHeight="320" Stretch="Uniform" Margin="0,0,0,4"
                                RenderOptions.BitmapScalingMode="HighQuality" />
+                        <Border Visibility="{Binding FileVisibility}" Background="#F2F7FC" CornerRadius="6"
+                                Padding="10,8" Margin="0,0,0,4" MouseLeftButtonUp="File_Download">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="📄" FontSize="18" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding FileName}" FontSize="12.5" FontWeight="SemiBold"
+                                               Foreground="#2B333B" TextTrimming="CharacterEllipsis" MaxWidth="270" />
+                                    <TextBlock FontSize="10.5" Foreground="#8A98A6">
+                                        <Run Text="{Binding FileSizeText, Mode=OneWay}" /><Run Text=" · 点这里下载" />
+                                    </TextBlock>
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
                         <TextBlock Text="{Binding Content}" Visibility="{Binding TextVisibility}"
                                    Foreground="{Binding ForeBrush}"
                                    TextWrapping="Wrap" FontSize="13.5" LineHeight="21" />
@@ -86,6 +99,8 @@
                                    Foreground="{StaticResource SubTextBrush}" VerticalAlignment="Center"
                                    Margin="2,0,0,0" />
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                            <Button Content="文件" Style="{StaticResource GhostButton}" Width="60" Height="32"
+                                    Margin="0,0,8,0" Click="File_Click" />
                             <Button Content="图片" Style="{StaticResource GhostButton}" Width="60" Height="32"
                                     Margin="0,0,8,0" Click="Image_Click" />
                             <Button Content="发送" Style="{StaticResource PrimaryButton}" Width="88" Height="32"
