@@ -115,8 +115,7 @@ public class SpacePost
 }
 
 public class SpaceComment
-{
-    public string UserId { get; set; } = "";
+{    public string UserId { get; set; } = "";
     public string Name { get; set; } = "";
     public string Text { get; set; } = "";
     public long Ts { get; set; }
@@ -152,4 +151,17 @@ public interface IStore
     Task<List<SpacePost>> ListSpaceFeedAsync(string userId, int limit);
     Task UpsertSpacePostAsync(SpacePost post);
     Task DeleteSpacePostAsync(string id);
+
+    // 离线暂存：对方不在线时先存着，下次连上来投递完就删
+    Task AddOfflineAsync(OfflineMessage m);
+    Task<List<OfflineMessage>> TakeOfflineAsync(string userId, int limit);
+}
+
+/// <summary>一条离线暂存的消息：整帧 JSON 原样存，服务端不解析正文。</summary>
+public class OfflineMessage
+{
+    public string Id { get; set; } = "";
+    public string UserId { get; set; } = "";
+    public string Payload { get; set; } = "";
+    public long CreatedAt { get; set; }
 }

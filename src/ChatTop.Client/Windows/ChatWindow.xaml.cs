@@ -2,7 +2,9 @@ using System.Collections.ObjectModel;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Threading;
 using ChatTop.Client.Models;
 using ChatTop.Client.Services;
@@ -16,6 +18,12 @@ public partial class ChatWindow : Window
     private readonly ObservableCollection<MessageItem> _messages = new();
     private long _lastReadSentTs;
 
+    // ---- 引用回复 / 多选 ----
+    private string _quoteFrom = "";
+    private string _quoteText = "";
+    private Popup? _emojiPopup;
+    private bool _selectMode;
+
     public ChatWindow(SessionItem session)
     {
         InitializeComponent();
@@ -26,6 +34,8 @@ public partial class ChatWindow : Window
         OnlineDot.Visibility = session.IsGroup || !session.Online ? Visibility.Collapsed : Visibility.Visible;
 
         MessageHost.ItemsSource = _messages;
+        AtButton.Visibility = session.IsGroup ? Visibility.Visible : Visibility.Collapsed;
+        InviteButton.Visibility = session.IsGroup ? Visibility.Visible : Visibility.Collapsed;
         LoadHistory();
 
         Loaded += (_, _) =>
@@ -60,12 +70,16 @@ public partial class ChatWindow : Window
         IsMine = record.From == Session.UserId,
         IsAuto = record.IsAuto,
         Revoked = record.Revoked,
-        Read = record.Read
+        Read = record.Read,
+        QuoteFrom = record.QuoteFrom ?? "",
+        QuoteText = record.QuoteText ?? ""
     };
 
     public void AppendRecord(MessageRecord record)
     {
-        _messages.Add(ToItem(record));
+        var item = ToItem(record);
+        item.Selectable = _selectMode;
+        _messages.Add(item);
         EmptyHint.Visibility = Visibility.Collapsed;
         ScrollToEnd();
         if (!record.IsAuto) SendReadIfNeeded();
@@ -158,12 +172,14 @@ public partial class ChatWindow : Window
     private void SendImage(string base64)
     {
         var caption = InputBox.Text.Trim();
-        var record = Session.Main?.SendChatMessage(_session.Key, _session.IsGroup, _session.PeerId, caption, _session.Members, base64);
+        var record = Session.Main?.SendChatMessage(_session.Key, _session.IsGroup, _session.PeerId, caption, _session.Members,
+            base64, _quoteFrom, _quoteText);
         if (record is null) return;
 
         _messages.Add(ToItem(record));
         EmptyHint.Visibility = Visibility.Collapsed;
         InputBox.Clear();
+        ClearReply();
         ScrollToEnd();
         InputBox.Focus();
     }
@@ -260,6 +276,25 @@ public partial class ChatWindow : Window
         var delete = new MenuItem { Header = "删除" };
         delete.Click += (_, _) => DeleteLocal(item);
         menu.Items.Add(delete);
+
+        menu.Items.Add(new Separator());
+
+        var quote = new MenuItem { Header = "引用" };
+        quote.Click += (_, _) => Quote(item);
+        menu.Items.Add(quote);
+
+        var forward = new MenuItem { Header = "转发" };
+        forward.Click += (_, _) => Forward(item);
+        menu.Items.Add(forward);
+
+        var select = new MenuItem { Header = _selectMode ? "退出多选" : "多选" };
+        select.Click += (_, _) =>
+        {
+            EnterSelectMode(!_selectMode);
+            if (_selectMode) item.Selected = true;
+            UpdateSelectText();
+        };
+        menu.Items.Add(select);
 
         menu.IsOpen = true;
     }
@@ -358,12 +393,244 @@ public partial class ChatWindow : Window
         var content = InputBox.Text.Trim();
         if (content.Length == 0) return;
 
-        var record = Session.Main?.SendChatMessage(_session.Key, _session.IsGroup, _session.PeerId, content, _session.Members);
+        var record = Session.Main?.SendChatMessage(_session.Key, _session.IsGroup, _session.PeerId, content, _session.Members,
+            null, _quoteFrom, _quoteText);
         if (record is not null) _messages.Add(ToItem(record));
 
         EmptyHint.Visibility = Visibility.Collapsed;
         InputBox.Clear();
+        ClearReply();
         ScrollToEnd();
         InputBox.Focus();
+    }
+
+    // ================= 引用 / 转发 / 多选 / 表情 =================
+
+    private void Quote(MessageItem item)
+    {
+        _quoteFrom = item.IsMine ? Session.Nickname : item.FromName;
+        _quoteText = string.IsNullOrWhiteSpace(item.Content) ? "［图片/文件］" : item.Content;
+        if (_quoteText.Length > 40) _quoteText = _quoteText[..40] + "…";
+
+        ReplyText.Text = $"引用 {_quoteFrom}：{_quoteText}";
+        ReplyBar.Visibility = Visibility.Visible;
+        InputBox.Focus();
+    }
+
+    private void ClearReply()
+    {
+        _quoteFrom = "";
+        _quoteText = "";
+        ReplyBar.Visibility = Visibility.Collapsed;
+    }
+
+    private void CancelReply_Click(object sender, RoutedEventArgs e) => ClearReply();
+
+    private static readonly string[] Emojis =
+    {
+        "😀", "😄", "😁", "😆", "😅", "😂", "🙂", "😉", "😊", "😍", "😘", "😜",
+        "🤔", "😐", "😴", "😭", "😡", "👍", "👎", "👌", "🙏", "👏", "💪", "🤝",
+        "🎉", "🔥", "💡", "❤️", "💔", "⭐", "☀️", "🌙", "🍚", "🍜", "☕", "🍺"
+    };
+
+    private void Emoji_Click(object sender, RoutedEventArgs e)
+    {
+        if (_emojiPopup is not null && _emojiPopup.IsOpen)
+        {
+            _emojiPopup.IsOpen = false;
+            return;
+        }
+
+        if (_emojiPopup is null)
+        {
+            var grid = new UniformGrid { Columns = 8, Margin = new Thickness(5) };
+            foreach (var emoji in Emojis)
+            {
+                var button = new Button
+                {
+                    Content = emoji,
+                    Width = 30,
+                    Height = 30,
+                    FontSize = 15,
+                    Background = Brushes.Transparent,
+                    BorderThickness = new Thickness(0),
+                    Cursor = Cursors.Hand
+                };
+                button.Click += (_, _) =>
+                {
+                    var at = InputBox.CaretIndex;
+                    InputBox.Text = InputBox.Text.Insert(at, emoji);
+                    InputBox.CaretIndex = at + emoji.Length;
+                    InputBox.Focus();
+                };
+                grid.Children.Add(button);
+            }
+
+            _emojiPopup = new Popup
+            {
+                Child = new Border
+                {
+                    Child = grid,
+                    Background = Brushes.White,
+                    BorderBrush = new SolidColorBrush(Color.FromRgb(0xE3, 0xEA, 0xF2)),
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(9)
+                },
+                PlacementTarget = (UIElement)sender,
+                Placement = PlacementMode.Top,
+                StaysOpen = false,
+                AllowsTransparency = true
+            };
+        }
+        _emojiPopup.IsOpen = true;
+    }
+
+    private void Invite_Click(object sender, RoutedEventArgs e) => Session.Main?.InviteToGroup(_session);
+
+    /// <summary>@{某人}：把「@昵称 」插到光标处。群里才用。</summary>
+    private void At_Click(object sender, RoutedEventArgs e)
+    {
+        var members = _session.Members.Where(u => u != Session.UserId).ToList();
+        if (members.Count == 0) { Warn("这个群还没有别的成员"); return; }
+
+        var window = new Window
+        {
+            Title = "提醒谁",
+            Width = 260,
+            Height = 340,
+            Owner = this,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            ResizeMode = ResizeMode.NoResize,
+            Background = Brushes.White
+        };
+
+        var list = new ListBox { Margin = new Thickness(12), BorderThickness = new Thickness(0) };
+        foreach (var u in members) list.Items.Add(u);
+        list.SelectedIndex = 0;
+        window.Content = list;
+
+        list.MouseDoubleClick += (_, _) => InsertMention(list.SelectedItem as string);
+        list.KeyDown += (_, ev) =>
+        {
+            if (ev.Key != Key.Enter) return;
+            InsertMention(list.SelectedItem as string);
+        };
+
+        window.ShowDialog();
+    }
+
+    private void InsertMention(string? userId)
+    {
+        if (string.IsNullOrWhiteSpace(userId)) return;
+        var name = Session.Main?.DisplayNameOf(userId) ?? userId;
+        var at = InputBox.CaretIndex;
+        InputBox.Text = InputBox.Text.Insert(at, "@" + name + " ");
+        InputBox.CaretIndex = at + name.Length + 2;
+        InputBox.Focus();
+
+        // 找到开着的那个选择框并关掉
+        foreach (Window w in Application.Current.Windows)
+            if (ReferenceEquals(w.Owner, this) && w.Title == "提醒谁") { w.Close(); break; }
+    }
+
+    private void SelectMode_Click(object sender, RoutedEventArgs e) => EnterSelectMode(!_selectMode);
+
+    private void ExitSelect_Click(object sender, RoutedEventArgs e) => EnterSelectMode(false);
+
+    private void EnterSelectMode(bool on)
+    {
+        _selectMode = on;
+        foreach (var item in _messages)
+        {
+            item.Selectable = on;
+            if (!on) item.Selected = false;
+        }
+        SelectBar.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        ReplyBar.Visibility = !on && _quoteText.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        UpdateSelectText();
+    }
+
+    private void SelectBox_Changed(object sender, RoutedEventArgs e) => UpdateSelectText();
+
+    private void UpdateSelectText() =>
+        SelectText.Text = $"已选 {_messages.Count(m => m.Selected)} 条";
+
+    private List<MessageItem> SelectedItems() => _messages.Where(m => m.Selected).ToList();
+
+    private void DeleteSelected_Click(object sender, RoutedEventArgs e)
+    {
+        var picks = SelectedItems();
+        if (picks.Count == 0) { Warn("还没勾选消息"); return; }
+
+        var answer = MessageBox.Show($"删除选中的 {picks.Count} 条消息？只删你本机这一份。",
+            "删除消息", MessageBoxButton.YesNo, MessageBoxImage.Question);
+        if (answer != MessageBoxResult.Yes) return;
+
+        foreach (var item in picks)
+        {
+            Session.Store.DeleteMessage(_session.Key, item.MsgId);
+            _messages.Remove(item);
+        }
+        EmptyHint.Visibility = _messages.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        Session.Main?.RefreshConversation(_session.Key);
+        UpdateSelectText();
+    }
+
+    private void Forward(MessageItem item) => OpenForwardPicker(new List<MessageItem> { item });
+
+    private void ForwardSelected_Click(object sender, RoutedEventArgs e)
+    {
+        var picks = SelectedItems();
+        if (picks.Count == 0) { Warn("还没勾选消息"); return; }
+        OpenForwardPicker(picks);
+    }
+
+    /// <summary>转发面板：列出除当前会话外的所有联系人/群，选一个就发过去。</summary>
+    private void OpenForwardPicker(List<MessageItem> items)
+    {
+        var targets = Session.Main?.ForwardTargets(_session.Key) ?? new List<SessionItem>();
+        if (targets.Count == 0) { Warn("没有别的会话可以转发"); return; }
+
+        var window = new Window
+        {
+            Title = "转发到",
+            Width = 300,
+            Height = 380,
+            Owner = this,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            ResizeMode = ResizeMode.NoResize,
+            Background = Brushes.White
+        };
+
+        var list = new ListBox { Margin = new Thickness(12, 12, 12, 0), BorderThickness = new Thickness(0) };
+        foreach (var t in targets) list.Items.Add(t.Title);
+        list.SelectedIndex = 0;
+
+        var ok = new Button { Content = $"转发 {items.Count} 条", Height = 30, Margin = new Thickness(12, 10, 12, 12) };
+        ok.Click += (_, _) =>
+        {
+            if (list.SelectedIndex < 0) return;
+            var target = targets[list.SelectedIndex];
+            var done = 0;
+            var skipped = 0;
+            foreach (var item in items)
+            {
+                if (item.Revoked) { skipped++; continue; }
+                if (Session.Main?.ForwardMessage(item, target) == true) done++; else skipped++;
+            }
+            window.Close();
+            EnterSelectMode(false);
+            Warn(skipped == 0
+                ? $"已转发 {done} 条给「{target.Title}」"
+                : $"已转发 {done} 条；{skipped} 条不能转发（文件、撤回的消息暂不支持）");
+        };
+
+        var dock = new DockPanel();
+        DockPanel.SetDock(ok, Dock.Bottom);
+        dock.Children.Add(ok);
+        dock.Children.Add(list);
+        window.Content = dock;
+
+        window.ShowDialog();
     }
 }

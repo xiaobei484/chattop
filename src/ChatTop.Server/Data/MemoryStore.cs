@@ -14,6 +14,23 @@ public class MemoryStore : IStore
     private readonly ConcurrentDictionary<string, SecurityEvent> _events = new();
     private readonly ConcurrentDictionary<string, ConversationBlob> _blobs = new();
     private readonly ConcurrentDictionary<string, SpacePost> _posts = new();
+    private readonly ConcurrentDictionary<string, OfflineMessage> _offline = new();
+
+    // ---------- 离线暂存 ----------
+
+    public Task AddOfflineAsync(OfflineMessage m)
+    {
+        _offline[m.Id] = m;
+        return Task.CompletedTask;
+    }
+
+    public Task<List<OfflineMessage>> TakeOfflineAsync(string userId, int limit)
+    {
+        var list = _offline.Values.Where(m => m.UserId == userId)
+            .OrderBy(m => m.CreatedAt).Take(limit).ToList();
+        foreach (var m in list) _offline.TryRemove(m.Id, out _);
+        return Task.FromResult(list);
+    }
 
     // ---------- 好友分享 ----------
 

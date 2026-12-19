@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using ChatTop.Server.Data;
 
 namespace ChatTop.Server.Hub;
 
@@ -10,6 +11,15 @@ public class ChatHub
 {
     private readonly ConcurrentDictionary<string, ConcurrentDictionary<string, IConn>> _online =
         new(StringComparer.OrdinalIgnoreCase);
+
+    private readonly IStore _store;
+    private readonly ILogger<ChatHub> _log;
+
+    public ChatHub(IStore store, ILogger<ChatHub> log)
+    {
+        _store = store;
+        _log = log;
+    }
 
     public int OnlineCount => _online.Values.Sum(v => v.Count);
 
@@ -32,7 +42,26 @@ public class ChatHub
             Ts = ChatMessage.Now()
         }.ToJson());
 
+        // 离线期间攒下的消息：先发完，再从库里删掉
+        await DeliverOfflineAsync(conn);
+
         await BroadcastPresenceAsync(conn.UserId, true);
+    }
+
+    /// <summary>把离线暂存的帧按时间顺序补发给这条新连接。</summary>
+    private async Task DeliverOfflineAsync(IConn conn)
+    {
+        try
+        {
+            var pending = await _store.TakeOfflineAsync(conn.UserId, 200);
+            foreach (var m in pending)
+                await conn.SendAsync(m.Payload);
+        }
+        catch (Exception ex)
+        {
+            // 表还没建、或 Supabase 抽风：只是这次没补发，不影响登录
+            _log.LogWarning(ex, "离线消息补发失败 user={User}", conn.UserId);
+        }
     }
 
     public async Task UnregisterAsync(IConn conn)

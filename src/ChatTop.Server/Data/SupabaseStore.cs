@@ -210,6 +210,45 @@ public class SupabaseStore : IStore
     public async Task DeleteSpacePostAsync(string id) =>
         await SendAsync(HttpMethod.Delete, $"space_posts?id=eq.{Q(id)}", null, "return=minimal");
 
+    // ---------- 离线暂存 ----------
+
+    /// <summary>存一条待投递的消息；顺手把超过 7 天的老记录清掉，避免表越长越大。</summary>
+    public async Task AddOfflineAsync(OfflineMessage m)
+    {
+        var body = new JsonObject
+        {
+            ["id"] = m.Id,
+            ["user_id"] = m.UserId,
+            ["created_at"] = Iso(m.CreatedAt),
+            ["data"] = new JsonObject { ["payload"] = m.Payload }
+        };
+        await SendAsync(HttpMethod.Post, "offline_messages", body, "resolution=merge-duplicates,return=minimal");
+        await SendAsync(HttpMethod.Delete,
+            $"offline_messages?created_at=lt.{Uri.EscapeDataString(Iso(ChatMessage.Now() - 7L * 24 * 3600 * 1000))}",
+            null, "return=minimal");
+    }
+
+    /// <summary>取走某人所有待投递消息并按 id 删除；读失败就当没有，别把登录卡住。</summary>
+    public async Task<List<OfflineMessage>> TakeOfflineAsync(string userId, int limit)
+    {
+        var rows = await SelectAsync("offline_messages",
+            $"user_id=eq.{Q(userId)}&select=id,data,created_at&order=created_at.asc&limit={limit}");
+
+        var list = new List<OfflineMessage>();
+        foreach (var row in rows)
+        {
+            var id = row["id"]?.GetValue<string>() ?? "";
+            var payload = row["data"]?["payload"]?.GetValue<string>() ?? "";
+            if (id.Length == 0 || payload.Length == 0) continue;
+            list.Add(new OfflineMessage { Id = id, UserId = userId, Payload = payload });
+        }
+        if (list.Count == 0) return list;
+
+        var ids = string.Join(",", list.Select(m => Q(m.Id)));
+        await SendAsync(HttpMethod.Delete, $"offline_messages?id=in.({ids})", null, "return=minimal");
+        return list;
+    }
+
     // ---------- 底层 ----------
 
     private static string Q(string s) => Uri.EscapeDataString(s);

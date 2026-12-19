@@ -25,6 +25,8 @@ public static class MsgType
     public const string FriendDelete = "friend_delete";
     /// <summary>退出群聊：通知群里其他人「我走了」。</summary>
     public const string GroupLeave = "group_leave";
+    /// <summary>群名单同步：名单变了（有人被拉进来 / 有人退群），把最新的成员表广播给全群。</summary>
+    public const string GroupRoster = "group_roster";
     /// <summary>资料变更（昵称 / 头像 / 签名）：发给好友，让对面列表里的我立刻刷新。</summary>
     public const string Profile = "profile";
     public const string Presence = "presence";
@@ -41,6 +43,8 @@ public class ChatMessage
     public string Type { get; set; } = "";
     public string? To { get; set; }
     public List<string>? ToList { get; set; }
+    /// <summary>群成员全名单。群邀请要用它：ToList 是"发给谁"，Members 才是"这个群有哪些人"。</summary>
+    public List<string>? Members { get; set; }
     public string? From { get; set; }
     public string? FromName { get; set; }
     public string? GroupId { get; set; }
@@ -60,6 +64,9 @@ public class ChatMessage
     public string? TargetMsgId { get; set; }
     /// <summary>已读回执专用：我一共读到了这个时间点（毫秒），前面我发的消息都算已读。</summary>
     public long? ReadTs { get; set; }
+    /// <summary>引用回复：被引用那条是谁发的（昵称），以及引用摘要（只存一句，不存整条原文）。</summary>
+    public string? QuoteFrom { get; set; }
+    public string? QuoteText { get; set; }
     public bool? IsAuto { get; set; }
     /// <summary>presence 专用：被广播的账号。</summary>
     public string? UserId { get; set; }

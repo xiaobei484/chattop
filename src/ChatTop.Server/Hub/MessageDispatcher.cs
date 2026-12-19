@@ -109,10 +109,11 @@ public class MessageDispatcher
                     if (string.IsNullOrWhiteSpace(msg.To) || msg.To == conn.UserId) return;
                     if (await _hub.SendToUserAsync(msg.To, json) == 0)
                     {
+                        await QueueOfflineAsync(msg.To, json);
                         await conn.SendAsync(new ChatMessage
                         {
                             Type = MsgType.System,
-                            Content = $"对方 {msg.To} 当前不在线，文件提醒没送到（文件还在云端，等他上线再发一次）",
+                            Content = $"对方 {msg.To} 现在不在线，文件消息先存着，他上线就能收到（文件本身在云端）",
                             Ts = ChatMessage.Now()
                         }.ToJson());
                     }
@@ -123,8 +124,13 @@ public class MessageDispatcher
             {
                 if (string.IsNullOrWhiteSpace(msg.To)) return;
                 if (msg.To == conn.UserId) return;
-                var delivered = await _hub.SendToUserAsync(msg.To, msg.ToJson());
-                if (delivered == 0) await TryAutoReplyAsync(conn, msg);
+                var json = msg.ToJson();
+                var delivered = await _hub.SendToUserAsync(msg.To, json);
+                if (delivered == 0)
+                {
+                    await QueueOfflineAsync(msg.To, json);
+                    await TryAutoReplyAsync(conn, msg);
+                }
                 break;
             }
             case MsgType.GroupChat:
@@ -137,7 +143,8 @@ public class MessageDispatcher
                                                .Distinct()
                                                .Where(u => u != conn.UserId))
                 {
-                    await _hub.SendToUserAsync(user, json);
+                    if (await _hub.SendToUserAsync(user, json) == 0)
+                        await QueueOfflineAsync(user, json);
                 }
                 break;
             }
@@ -148,35 +155,60 @@ public class MessageDispatcher
             case MsgType.GroupReject:
             case MsgType.GroupJoin:
             {
-                var delivered = await _hub.SendToUserAsync(msg.To, msg.ToJson());
-                if (delivered == 0)
+                var json = msg.ToJson();
+                if (await _hub.SendToUserAsync(msg.To, json) == 0)
                 {
+                    await QueueOfflineAsync(msg.To, json);
                     await conn.SendAsync(new ChatMessage
                     {
                         Type = MsgType.System,
-                        Content = $"对方 {msg.To} 当前不在线，这条{TypeName(msg.Type)}没有送达",
+                        Content = $"对方 {msg.To} 现在不在线，这条{TypeName(msg.Type)}先存着，他一上线就能看到",
                         Ts = ChatMessage.Now()
                     }.ToJson());
                 }
                 break;
             }
+            case MsgType.GroupRoster:
+            {
+                // 名单同步帧：谁被拉进来了、谁走了，交给全群各自更新本地成员表，不落库
+                msg.Content = null;
+                var json = msg.ToJson();
+                if (msg.ToList is { Count: > 0 })
+                {
+                    foreach (var user in msg.ToList.Where(u => !string.IsNullOrWhiteSpace(u))
+                                                   .Select(u => u.Trim().ToLowerInvariant())
+                                                   .Distinct()
+                                                   .Take(500))
+                    {
+                        await _hub.SendToUserAsync(user, json);
+                    }
+                }
+                break;
+            }
             case MsgType.GroupInvite:
             {
+                // 老客户端只带 ToList：补一份全名单，新客户端才知道群里有谁
+                if (msg.Members is null || msg.Members.Count == 0) msg.Members = msg.ToList;
                 var targets = msg.ToList is { Count: > 0 }
                     ? msg.ToList
                     : msg.To is null ? new List<string>() : new List<string> { msg.To };
-                var failed = new List<string>();
+                var queued = new List<string>();
+                var json = msg.ToJson();
                 foreach (var user in targets.Select(u => u.Trim().ToLowerInvariant()).Distinct())
                 {
                     if (user == conn.UserId) continue;
-                    if (await _hub.SendToUserAsync(user, msg.ToJson()) == 0) failed.Add(user);
+                    if (await _hub.SendToUserAsync(user, json) == 0)
+                    {
+                        await QueueOfflineAsync(user, json);
+                        queued.Add(user);
+                    }
                 }
-                if (failed.Count > 0)
+                if (queued.Count > 0)
                 {
                     await conn.SendAsync(new ChatMessage
                     {
                         Type = MsgType.System,
-                        Content = $"邀请未送达（不在线）：{string.Join("、", failed)}",
+                        Content = $"这几个人现在不在线，邀请先存着，他们上线就能收到：{string.Join("、", queued)}",
                         Ts = ChatMessage.Now()
                     }.ToJson());
                 }
@@ -207,12 +239,14 @@ public class MessageDispatcher
                 if (string.IsNullOrWhiteSpace(msg.To) || msg.To == conn.UserId) return;
                 msg.Content = null;
                 msg.ToList = null;
-                if (await _hub.SendToUserAsync(msg.To, msg.ToJson()) == 0)
+                var json = msg.ToJson();
+                if (await _hub.SendToUserAsync(msg.To, json) == 0)
                 {
+                    await QueueOfflineAsync(msg.To, json);
                     await conn.SendAsync(new ChatMessage
                     {
                         Type = MsgType.System,
-                        Content = $"对方 {msg.To} 当前不在线：你这边已经删掉了，但他上线后好友列表里还会看到你",
+                        Content = $"对方 {msg.To} 当前不在线：你这边已经删掉了，他上线后会自动收到通知",
                         Ts = ChatMessage.Now()
                     }.ToJson());
                 }
@@ -293,7 +327,27 @@ public class MessageDispatcher
         }
     }
 
-    /// <summary>单聊目标不在线：读账号表 auto_reply，回一条即时回执（不落库、原消息仍丢）。</summary>
+    /// <summary>对方不在线：把整帧原样存下来，等他连上来补发（最多留 7 天，投递即删）。</summary>
+    private async Task QueueOfflineAsync(string? userId, string json)
+    {
+        if (string.IsNullOrWhiteSpace(userId)) return;
+        try
+        {
+            await _store.AddOfflineAsync(new OfflineMessage
+            {
+                Id = ChatMessage.NewId(),
+                UserId = userId,
+                Payload = json,
+                CreatedAt = ChatMessage.Now()
+            });
+        }
+        catch (Exception ex)
+        {
+            _log.LogWarning(ex, "离线暂存失败 user={User}", userId);
+        }
+    }
+
+    /// <summary>单聊目标不在线：先离线暂存，再读账号表 auto_reply 回一条即时回执。</summary>
     private async Task TryAutoReplyAsync(IConn conn, ChatMessage original)
     {
         if (original.To is null) return;

@@ -67,6 +67,36 @@ public class SessionItem : Notify
         set { Set(ref _online, value); Raise(nameof(OnlineVisibility)); }
     }
 
+    private int _unread;
+    /// <summary>没打开会话时收到的条数；打开会话即清零。</summary>
+    public int UnreadCount
+    {
+        get => _unread;
+        set
+        {
+            Set(ref _unread, value);
+            Raise(nameof(UnreadText));
+            Raise(nameof(UnreadVisibility));
+            Raise(nameof(UnreadBrush));
+        }
+    }
+
+    public string UnreadText => _unread > 99 ? "99+" : _unread.ToString();
+    public Visibility UnreadVisibility => _unread > 0 ? Visibility.Visible : Visibility.Collapsed;
+
+    private bool _muted;
+    /// <summary>免打扰：还记账，但不闪任务栏、不弹通知、不响。</summary>
+    public bool Muted
+    {
+        get => _muted;
+        set { Set(ref _muted, value); Raise(nameof(UnreadBrush)); }
+    }
+
+    /// <summary>免打扰的未读用灰色，普通用红色。</summary>
+    public Brush UnreadBrush => Muted
+        ? new SolidColorBrush(Color.FromRgb(0xA7, 0xB3, 0xBF))
+        : new SolidColorBrush(Color.FromRgb(0xF0, 0x53, 0x4B));
+
     private string _signature = "";
     public string Signature { get => _signature; set => Set(ref _signature, value); }
 
@@ -120,6 +150,21 @@ public class ContactItem : Notify
         get => _signature;
         set { Set(ref _signature, value); Raise(nameof(SubText)); }
     }
+
+    private bool _muted;
+    public bool Muted
+    {
+        get => _muted;
+        set { Set(ref _muted, value); }
+    }
+
+    private bool _blocked;
+    public bool Blocked
+    {
+        get => _blocked;
+        set { Set(ref _blocked, value); Raise(nameof(BlockedText)); }
+    }
+    public string BlockedText => Blocked ? "已拉黑" : "";
 
     private bool _online;
     public bool Online
@@ -185,6 +230,33 @@ public class MessageItem : Notify
     public long Ts { get; set; }
     public bool IsMine { get; set; }
     public bool IsAuto { get; set; }
+
+    /// <summary>引用回复：被引用那条的发言人。</summary>
+    public string QuoteFrom { get; set; } = "";
+    /// <summary>引用回复：引用摘要，气泡上方灰底那行。</summary>
+    public string QuoteText { get; set; } = "";
+    public Visibility QuoteVisibility =>
+        !Revoked && !string.IsNullOrWhiteSpace(QuoteText) ? Visibility.Visible : Visibility.Collapsed;
+    public string QuoteLine => string.IsNullOrWhiteSpace(QuoteFrom) ? QuoteText : $"{QuoteFrom}：{QuoteText}";
+
+    private bool _selected;
+    /// <summary>多选模式下是否勾上（用于转发/批量删除）。</summary>
+    public bool Selected
+    {
+        get => _selected;
+        set { Set(ref _selected, value); }
+    }
+
+    private bool _selectable;
+    /// <summary>是否进入多选模式：勾选框显示。</summary>
+    public bool Selectable
+    {
+        get => _selectable;
+        set { Set(ref _selectable, value); Raise(nameof(SelectVisibility)); Raise(nameof(BubbleMargin)); }
+    }
+
+    public Visibility SelectVisibility => Selectable ? Visibility.Visible : Visibility.Collapsed;
+    public Thickness BubbleMargin => Selectable ? new Thickness(24, 0, 0, 0) : new Thickness(0);
 
     private bool _revoked;
     /// <summary>撤回后：气泡里只剩一行灰字，图片/文件/正文都不再显示。</summary>
@@ -293,6 +365,9 @@ public class MessageRecord
     public bool Revoked { get; set; }
     /// <summary>单聊里对方已读（仅对自己发出的消息有意义）。</summary>
     public bool Read { get; set; }
+    /// <summary>引用回复：被引用那条的发送人 + 摘要。空表示不是引用消息。</summary>
+    public string QuoteFrom { get; set; } = "";
+    public string QuoteText { get; set; } = "";
 }
 
 public class ContactRecord
@@ -303,6 +378,10 @@ public class ContactRecord
     public string Signature { get; set; } = "";
     /// <summary>对方头像 Base64（从资料接口缓存下来，避免每次列表都请求）。</summary>
     public string Avatar { get; set; } = "";
+    /// <summary>免打扰：来消息只记未读，不闪任务栏、不弹提醒。</summary>
+    public bool Muted { get; set; }
+    /// <summary>黑名单：他发来的单聊消息直接丢掉，不落本地、不弹提醒。</summary>
+    public bool Blocked { get; set; }
 }
 
 public class GroupRecord

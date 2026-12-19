@@ -51,8 +51,16 @@
                     <TextBlock Text="{Binding LastText}" FontSize="11.5" Foreground="{StaticResource SubTextBrush}"
                                TextTrimming="CharacterEllipsis" Margin="0,3,0,0" />
                 </StackPanel>
-                <TextBlock Grid.Column="2" Text="{Binding TimeText}" FontSize="10.5" Foreground="#A7B3BF"
-                           VerticalAlignment="Top" Margin="4,4,2,0" />
+                <StackPanel Grid.Column="2" VerticalAlignment="Stretch" HorizontalAlignment="Right" Margin="4,4,2,0">
+                    <TextBlock Text="{Binding TimeText}" FontSize="10.5" Foreground="#A7B3BF"
+                               HorizontalAlignment="Right" />
+                    <Border Background="{Binding UnreadBrush}" CornerRadius="8" MinWidth="16" Height="16"
+                            Padding="4,0" Margin="0,5,0,0" HorizontalAlignment="Right"
+                            Visibility="{Binding UnreadVisibility}">
+                        <TextBlock Text="{Binding UnreadText}" Foreground="White" FontSize="10"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                </StackPanel>
             </Grid>
         </DataTemplate>
 
@@ -247,12 +255,20 @@
                 </Grid.ColumnDefinitions>
 
                 <Button Grid.Column="0" Style="{StaticResource TabButton}" Click="Tab_Msg_Click">
-                    <StackPanel>
-                        <TextBlock x:Name="TabMsgText" Text="消息" FontSize="13.5" FontWeight="SemiBold"
-                                   Foreground="{StaticResource PrimaryBrush}" HorizontalAlignment="Center" />
-                        <Border x:Name="TabMsgLine" Width="26" Height="2.5" CornerRadius="1"
-                                Background="{StaticResource PrimaryBrush}" Margin="0,6,0,0" />
-                    </StackPanel>
+                    <Grid>
+                        <StackPanel>
+                            <TextBlock x:Name="TabMsgText" Text="消息" FontSize="13.5" FontWeight="SemiBold"
+                                       Foreground="{StaticResource PrimaryBrush}" HorizontalAlignment="Center" />
+                            <Border x:Name="TabMsgLine" Width="26" Height="2.5" CornerRadius="1"
+                                    Background="{StaticResource PrimaryBrush}" Margin="0,6,0,0" />
+                        </StackPanel>
+                        <Border x:Name="TabMsgDot" Background="#F0534B" CornerRadius="8" MinWidth="15" Height="15"
+                                Padding="4,0" HorizontalAlignment="Right" VerticalAlignment="Top"
+                                Margin="0,-3,14,0" Visibility="Collapsed">
+                            <TextBlock x:Name="TabMsgDotText" Text="" Foreground="White" FontSize="9.5"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                    </Grid>
                 </Button>
 
                 <Button Grid.Column="1" Style="{StaticResource TabButton}" Click="Tab_Contact_Click">
@@ -340,6 +356,8 @@
                                            Foreground="{StaticResource SubTextBrush}" VerticalAlignment="Center"
                                            Margin="2,0,0,0" />
                                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                    <Button Content="刷新" Style="{StaticResource GhostButton}" Height="27"
+                                            Width="46" Margin="0,0,6,0" Click="SpaceRefresh_Click" />
                                     <Button Content="+ 图片" Style="{StaticResource GhostButton}" Height="27"
                                             Width="56" Margin="0,0,6,0" Click="SpacePickImages_Click" />
                                     <Button x:Name="SpacePublishButton" Content="发布"

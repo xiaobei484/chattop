@@ -8,43 +8,54 @@
 
     <Window.Resources>
         <DataTemplate x:Key="MessageTemplate">
-            <StackPanel Margin="18,7" HorizontalAlignment="{Binding Alignment}">
-                <TextBlock Text="{Binding NameText}" Visibility="{Binding NameVisibility}"
-                           FontSize="10.5" Foreground="{StaticResource SubTextBrush}" Margin="4,0,0,3" />
-                <Border Background="{Binding BubbleBrush}" CornerRadius="8" Padding="11,8" MaxWidth="400"
-                        HorizontalAlignment="{Binding Alignment}" MouseRightButtonUp="Bubble_RightClick">
-                    <Border.Effect>
-                        <DropShadowEffect BlurRadius="8" ShadowDepth="1" Opacity="0.06" Color="#1E3C64" />
-                    </Border.Effect>
-                    <StackPanel>
-                        <Image Source="{Binding ImageBitmap}" Visibility="{Binding ImageVisibility}"
-                               MaxWidth="320" MaxHeight="320" Stretch="Uniform" Margin="0,0,0,4"
-                               RenderOptions.BitmapScalingMode="HighQuality" />
-                        <Border Visibility="{Binding FileVisibility}" Background="#F2F7FC" CornerRadius="6"
-                                Padding="10,8" Margin="0,0,0,4" MouseLeftButtonUp="File_Download">
-                            <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="📄" FontSize="18" VerticalAlignment="Center" Margin="0,0,8,0" />
-                                <StackPanel VerticalAlignment="Center">
-                                    <TextBlock Text="{Binding FileName}" FontSize="12.5" FontWeight="SemiBold"
-                                               Foreground="#2B333B" TextTrimming="CharacterEllipsis" MaxWidth="270" />
-                                    <TextBlock FontSize="10.5" Foreground="#8A98A6">
-                                        <Run Text="{Binding FileSizeText, Mode=OneWay}" /><Run Text=" · 点这里下载" />
-                                    </TextBlock>
+            <Grid Margin="18,7">
+                <CheckBox HorizontalAlignment="Left" VerticalAlignment="Top" Margin="0,8,0,0"
+                          Visibility="{Binding SelectVisibility}"
+                          Checked="SelectBox_Changed" Unchecked="SelectBox_Changed"
+                          IsChecked="{Binding Selected, Mode=TwoWay}" />
+                <StackPanel HorizontalAlignment="{Binding Alignment}">
+                    <TextBlock Text="{Binding NameText}" Visibility="{Binding NameVisibility}"
+                               FontSize="10.5" Foreground="{StaticResource SubTextBrush}" Margin="4,0,0,3" />
+                    <Border Background="{Binding BubbleBrush}" CornerRadius="8" Padding="11,8" MaxWidth="400"
+                            HorizontalAlignment="{Binding Alignment}" MouseRightButtonUp="Bubble_RightClick">
+                        <Border.Effect>
+                            <DropShadowEffect BlurRadius="8" ShadowDepth="1" Opacity="0.06" Color="#1E3C64" />
+                        </Border.Effect>
+                        <StackPanel>
+                            <Border Visibility="{Binding QuoteVisibility}" Background="#1A000000" CornerRadius="5"
+                                    Padding="8,5" Margin="0,0,0,5">
+                                <TextBlock Text="{Binding QuoteLine}" FontSize="10.5" Foreground="#5B6673"
+                                           TextTrimming="CharacterEllipsis" MaxWidth="330" />
+                            </Border>
+                            <Image Source="{Binding ImageBitmap}" Visibility="{Binding ImageVisibility}"
+                                   MaxWidth="320" MaxHeight="320" Stretch="Uniform" Margin="0,0,0,4"
+                                   RenderOptions.BitmapScalingMode="HighQuality" />
+                            <Border Visibility="{Binding FileVisibility}" Background="#F2F7FC" CornerRadius="6"
+                                    Padding="10,8" Margin="0,0,0,4" MouseLeftButtonUp="File_Download">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="📄" FontSize="18" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding FileName}" FontSize="12.5" FontWeight="SemiBold"
+                                                   Foreground="#2B333B" TextTrimming="CharacterEllipsis" MaxWidth="270" />
+                                        <TextBlock FontSize="10.5" Foreground="#8A98A6">
+                                            <Run Text="{Binding FileSizeText, Mode=OneWay}" /><Run Text=" · 点这里下载" />
+                                        </TextBlock>
+                                    </StackPanel>
                                 </StackPanel>
-                            </StackPanel>
-                        </Border>
-                        <TextBlock Text="{Binding BubbleText}" Visibility="{Binding TextVisibility}"
-                                   Foreground="{Binding BubbleForeBrush}"
-                                   TextWrapping="Wrap" FontSize="13.5" LineHeight="21" />
-                        <TextBlock Text="自动回复" Visibility="{Binding AutoVisibility}" FontSize="9.5"
-                                   Foreground="#CFE9FF" HorizontalAlignment="Right" Margin="0,4,0,0" />
-                    </StackPanel>
-                </Border>
-                <TextBlock Text="{Binding TimeText}" FontSize="9.5" Foreground="#A7B3BF"
-                           Margin="6,3,6,0" HorizontalAlignment="{Binding Alignment}" />
-                <TextBlock Text="已读" Visibility="{Binding ReadVisibility}" FontSize="9.5"
-                           Foreground="#8FB4D6" Margin="6,1,6,0" HorizontalAlignment="Right" />
-            </StackPanel>
+                            </Border>
+                            <TextBlock Text="{Binding BubbleText}" Visibility="{Binding TextVisibility}"
+                                       Foreground="{Binding BubbleForeBrush}"
+                                       TextWrapping="Wrap" FontSize="13.5" LineHeight="21" />
+                            <TextBlock Text="自动回复" Visibility="{Binding AutoVisibility}" FontSize="9.5"
+                                       Foreground="#CFE9FF" HorizontalAlignment="Right" Margin="0,4,0,0" />
+                        </StackPanel>
+                    </Border>
+                    <TextBlock Text="{Binding TimeText}" FontSize="9.5" Foreground="#A7B3BF"
+                               Margin="6,3,6,0" HorizontalAlignment="{Binding Alignment}" />
+                    <TextBlock Text="已读" Visibility="{Binding ReadVisibility}" FontSize="9.5"
+                               Foreground="#8FB4D6" Margin="6,1,6,0" HorizontalAlignment="Right" />
+                </StackPanel>
+            </Grid>
         </DataTemplate>
     </Window.Resources>
 
@@ -86,9 +97,37 @@
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
 
-                    <Border Background="{StaticResource InputBrush}" BorderBrush="{StaticResource LineBrush}"
+                    <Border x:Name="ReplyBar" Grid.Row="0" Visibility="Collapsed" Background="#F2F7FC"
+                            CornerRadius="7" Padding="9,6" Margin="0,0,0,7">
+                        <Grid>
+                            <TextBlock x:Name="ReplyText" FontSize="11" Foreground="#5B6673"
+                                       TextTrimming="CharacterEllipsis" Margin="0,0,26,0" VerticalAlignment="Center" />
+                            <Button Content="✕" HorizontalAlignment="Right" Width="20" Height="20" Padding="0"
+                                    Background="Transparent" BorderThickness="0" Foreground="#8A98A6"
+                                    Click="CancelReply_Click" Cursor="Hand" />
+                        </Grid>
+                    </Border>
+
+                    <Border x:Name="SelectBar" Grid.Row="0" Visibility="Collapsed" Background="#F2F7FC"
+                            CornerRadius="7" Padding="9,6" Margin="0,0,0,7">
+                        <Grid>
+                            <TextBlock x:Name="SelectText" Text="已选 0 条" FontSize="11" Foreground="#5B6673"
+                                       VerticalAlignment="Center" />
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                <Button Content="转发选中" Width="72" Height="26" Margin="0,0,6,0"
+                                        Style="{StaticResource GhostButton}" Click="ForwardSelected_Click" />
+                                <Button Content="删除选中" Width="72" Height="26" Margin="0,0,6,0"
+                                        Style="{StaticResource GhostButton}" Click="DeleteSelected_Click" />
+                                <Button Content="退出多选" Width="72" Height="26"
+                                        Style="{StaticResource GhostButton}" Click="ExitSelect_Click" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
+                    <Border Grid.Row="1" Background="{StaticResource InputBrush}" BorderBrush="{StaticResource LineBrush}"
                             BorderThickness="1" CornerRadius="9" Padding="10,8">
                         <TextBox x:Name="InputBox" BorderThickness="0" Background="Transparent"
                                  Foreground="{StaticResource TextBrush}" CaretBrush="{StaticResource PrimaryBrush}"
@@ -96,16 +135,24 @@
                                  VerticalScrollBarVisibility="Auto" KeyDown="Input_KeyDown" />
                     </Border>
 
-                    <Grid Grid.Row="1" Margin="0,8,0,0">
+                    <Grid Grid.Row="2" Margin="0,8,0,0">
                         <TextBlock Text="Enter 发送 · Shift+Enter 换行 · 可直接 Ctrl+V 粘贴截图" FontSize="10.5"
                                    Foreground="{StaticResource SubTextBrush}" VerticalAlignment="Center"
                                    Margin="2,0,0,0" />
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                            <Button Content="文件" Style="{StaticResource GhostButton}" Width="60" Height="32"
-                                    Margin="0,0,8,0" Click="File_Click" />
-                            <Button Content="图片" Style="{StaticResource GhostButton}" Width="60" Height="32"
-                                    Margin="0,0,8,0" Click="Image_Click" />
-                            <Button Content="发送" Style="{StaticResource PrimaryButton}" Width="88" Height="32"
+                            <Button x:Name="InviteButton" Content="邀请" Style="{StaticResource GhostButton}" Width="54" Height="32"
+                                    Margin="0,0,6,0" Visibility="Collapsed" Click="Invite_Click" />
+                            <Button x:Name="AtButton" Content="＠" Style="{StaticResource GhostButton}" Width="40" Height="32"
+                                    Margin="0,0,6,0" Visibility="Collapsed" Click="At_Click" />
+                            <Button Content="表情" Style="{StaticResource GhostButton}" Width="54" Height="32"
+                                    Margin="0,0,6,0" Click="Emoji_Click" />
+                            <Button Content="文件" Style="{StaticResource GhostButton}" Width="54" Height="32"
+                                    Margin="0,0,6,0" Click="File_Click" />
+                            <Button Content="图片" Style="{StaticResource GhostButton}" Width="54" Height="32"
+                                    Margin="0,0,6,0" Click="Image_Click" />
+                            <Button Content="多选" Style="{StaticResource GhostButton}" Width="54" Height="32"
+                                    Margin="0,0,8,0" Click="SelectMode_Click" />
+                            <Button Content="发送" Style="{StaticResource PrimaryButton}" Width="80" Height="32"
                                     Click="Send_Click" />
                         </StackPanel>
                     </Grid>

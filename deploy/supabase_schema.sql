@@ -61,6 +61,16 @@ create table if not exists space_posts (
 create index if not exists posts_created_idx  on space_posts (created_at desc);
 create index if not exists posts_audience_idx on space_posts using gin (audience);
 
+-- 离线暂存：对方不在线时，服务端把这一条原始帧原样存下来（最大 7 天），
+-- 下次该用户连上来立刻投递并删除。聊天正文本来就走加密长连接，这里不去解它。
+create table if not exists offline_messages (
+  id         text primary key,
+  user_id    text not null,
+  created_at timestamptz not null default now(),
+  data       jsonb not null
+);
+create index if not exists offline_user_idx on offline_messages (user_id, created_at);
+
 -- 服务端用 service_role key（只放在 Render 环境变量里），会绕过 RLS。
 -- 开 RLS 是为了让 anon key 拿到也读不到东西。
 alter table accounts           enable row level security;
@@ -69,5 +79,6 @@ alter table mail_tickets       enable row level security;
 alter table security_events    enable row level security;
 alter table conversation_blobs enable row level security;
 alter table space_posts        enable row level security;
+alter table offline_messages   enable row level security;
 
 -- 密钥可从旧版本（1.0.0）直接再跑一遍这段，不会影响已有数据。

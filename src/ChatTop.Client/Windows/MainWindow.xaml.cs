@@ -24,6 +24,14 @@ public partial class MainWindow : Window
     private DispatcherTimer? _spaceTimer;
     private int _tab;
 
+    // ---- 托盘 / 任务栏提醒 ----
+    private System.Windows.Forms.NotifyIcon? _tray;
+    private bool _exitRequested;
+    private bool _tipShown;
+
+    /// <summary>关窗口只是收进托盘；真正退出要用户从托盘菜单点。</summary>
+    public bool SessionAlive => !_exitRequested && !LoggingOut;
+
     // ---- 好友分享 ----
     private readonly ObservableCollection<SpacePostItem> _spacePosts = new();
     private readonly List<string> _spaceImages = new();
@@ -74,6 +82,170 @@ public partial class MainWindow : Window
             if (_tab == 2 && IsActive && !_spaceLoading) await RefreshSpaceAsync();
         };
         _spaceTimer.Start();
+
+        InitTray();
+        Closing += MainWindow_Closing;
+        Activated += (_, _) => StopFlash();
+    }
+
+    // ================= 托盘 / 未读 / 任务栏提醒 =================
+
+    private void InitTray()
+    {
+        try
+        {
+            _tray = new System.Windows.Forms.NotifyIcon
+            {
+                Icon = LoadAppIcon(),
+                Text = "chattop",
+                Visible = true
+            };
+            var menu = new System.Windows.Forms.ContextMenuStrip();
+            menu.Items.Add("打开 chattop", null, (_, _) => RestoreFromTray());
+            menu.Items.Add("退出", null, (_, _) => ExitApp());
+            _tray.ContextMenuStrip = menu;
+            _tray.DoubleClick += (_, _) => RestoreFromTray();
+        }
+        catch
+        {
+            _tray = null;   // 托盘拿不到也不影响聊天，只是关窗就退
+        }
+    }
+
+    private static System.Drawing.Icon? LoadAppIcon()
+    {
+        try
+        {
+            var exe = Environment.ProcessPath;
+            if (!string.IsNullOrEmpty(exe) && File.Exists(exe))
+                return System.Drawing.Icon.ExtractAssociatedIcon(exe);
+        }
+        catch { }
+        return System.Drawing.SystemIcons.Application;
+    }
+
+    private void MainWindow_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
+    {
+        if (_exitRequested || LoggingOut || _tray is null) return;   // 真退出
+        e.Cancel = true;
+        Hide();
+        if (!_tipShown)
+        {
+            _tipShown = true;
+            ShowBalloon("chattop 还在后台", "消息照样收得到。要彻底退出，右键任务栏图标选「退出」。");
+        }
+    }
+
+    private void RestoreFromTray()
+    {
+        Show();
+        WindowState = WindowState.Normal;
+        Activate();
+        StopFlash();
+    }
+
+    public void ExitApp()
+    {
+        _exitRequested = true;
+        if (_tray is not null)
+        {
+            _tray.Visible = false;
+            _tray.Dispose();
+            _tray = null;
+        }
+        Close();
+        Application.Current.Shutdown();
+    }
+
+    /// <summary>这个会话正开着、而且聊天窗在前台，就不算未读。</summary>
+    private bool IsReading(string key) =>
+        _chatWindows.TryGetValue(key, out var w) && w.IsVisible && w.IsActive;
+
+    private void BumpUnread(string key, string fromName, string preview)
+    {
+        if (IsReading(key)) return;
+        var session = Sessions.FirstOrDefault(s => s.Key == key);
+        if (session is null) return;
+
+        session.UnreadCount++;
+        UpdateTabDot();
+        if (session.Muted) return;     // 免打扰：只记账，不打扰
+
+        ShowToast($"{fromName}：{preview}");
+        FlashTaskbar();
+        ShowBalloon(fromName, preview);
+    }
+
+    public void ClearUnread(string key)
+    {
+        var session = Sessions.FirstOrDefault(s => s.Key == key);
+        if (session is null || session.UnreadCount == 0) return;
+        session.UnreadCount = 0;
+        UpdateTabDot();
+    }
+
+    private void UpdateTabDot()
+    {
+        var total = Sessions.Sum(s => s.UnreadCount);
+        TabMsgDot.Visibility = total > 0 ? Visibility.Visible : Visibility.Collapsed;
+        TabMsgDotText.Text = total > 99 ? "99+" : total.ToString();
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool FlashWindowEx(ref FlashInfo pwfi);
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct FlashInfo
+    {
+        public uint Size;
+        public IntPtr Hwnd;
+        public uint Flags;
+        public uint Count;
+        public uint Timeout;
+    }
+
+    private void FlashTaskbar()
+    {
+        if (!IsVisible) return;    // 收在托盘里就只靠气泡，不闪任务栏
+        if (IsActive) return;
+        var handle = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+        if (handle == IntPtr.Zero) return;
+        var info = new FlashInfo
+        {
+            Size = (uint)System.Runtime.InteropServices.Marshal.SizeOf<FlashInfo>(),
+            Hwnd = handle,
+            Flags = 0x0000000E,   // FLASHW_TRAY | FLASHW_TIMERNOFG
+            Count = 3,
+            Timeout = 0
+        };
+        FlashWindowEx(ref info);
+    }
+
+    private void StopFlash()
+    {
+        var handle = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+        if (handle == IntPtr.Zero) return;
+        var info = new FlashInfo
+        {
+            Size = (uint)System.Runtime.InteropServices.Marshal.SizeOf<FlashInfo>(),
+            Hwnd = handle,
+            Flags = 0,
+            Count = 0,
+            Timeout = 0
+        };
+        FlashWindowEx(ref info);
+    }
+
+    private void ShowBalloon(string title, string text)
+    {
+        if (_tray is null) return;
+        try
+        {
+            _tray.BalloonTipTitle = title;
+            _tray.BalloonTipText = text.Length > 120 ? text[..120] : text;
+            _tray.ShowBalloonTip(3000);
+        }
+        catch { }
     }
 
     // ================= 本地数据 =================
@@ -118,7 +290,9 @@ public partial class MainWindow : Window
         Nickname = r.Nickname,
         Remark = r.Remark,
         Signature = r.Signature,
-        Avatar = r.Avatar
+        Avatar = r.Avatar,
+        Muted = r.Muted,
+        Blocked = r.Blocked
     };
 
     private static ChatGroup ToGroupVm(GroupRecord g) => new()
@@ -165,7 +339,8 @@ public partial class MainWindow : Window
                 IsGroup = isGroup,
                 PeerId = peerId,
                 Signature = signature,
-                Online = online
+                Online = online,
+                Muted = !isGroup && (Contacts.FirstOrDefault(c => c.UserId == peerId)?.Muted ?? false)
             };
             if (isGroup)
             {
@@ -180,6 +355,7 @@ public partial class MainWindow : Window
             session.Signature = signature;
             if (!isGroup) session.Avatar = Contacts.FirstOrDefault(c => c.UserId == peerId)?.Avatar ?? "";
             if (!isGroup) session.Online = online;
+            if (!isGroup) session.Muted = Contacts.FirstOrDefault(c => c.UserId == peerId)?.Muted ?? false;
             if (isGroup)
             {
                 var group = Groups.FirstOrDefault(g => g.GroupId == peerId);
@@ -276,6 +452,9 @@ public partial class MainWindow : Window
             case MsgType.GroupAccept:
                 HandleGroupAccept(m);
                 break;
+            case MsgType.GroupRoster:
+                ApplyGroupRoster(m);
+                break;
             case MsgType.Recall:
                 ApplyRecall(m);
                 break;
@@ -366,6 +545,8 @@ public partial class MainWindow : Window
         if (from.Length == 0 || from == Session.UserId) return;
 
         var contact = EnsureContact(from, m.FromName ?? from);
+        if (contact.Blocked) return;   // 拉黑了：不发提醒、不落本地
+
         var key = LocalStore.ConversationKey(from, false);
         var ts = m.Ts > 0 ? m.Ts : ChatMessage.Now();
 
@@ -382,7 +563,9 @@ public partial class MainWindow : Window
             Ts = ts,
             Type = isAuto ? MsgType.AutoReply : (string.IsNullOrWhiteSpace(m.FileId) ? MsgType.Chat : MsgType.File),
             MsgId = m.MsgId ?? "",
-            IsAuto = isAuto
+            IsAuto = isAuto,
+            QuoteFrom = m.QuoteFrom ?? "",
+            QuoteText = m.QuoteText ?? ""
         };
 
         Session.Store.AppendMessage(key, record);
@@ -391,6 +574,7 @@ public partial class MainWindow : Window
         TouchSession(key, contact.DisplayName, false, from, preview, ts, isAuto);
 
         if (_chatWindows.TryGetValue(key, out var window)) window.AppendRecord(record);
+        BumpUnread(key, contact.DisplayName, preview);
     }
 
     private void ReceiveGroup(ChatMessage m)
@@ -428,7 +612,9 @@ public partial class MainWindow : Window
             FileKey = m.FileKey ?? "",
             Ts = ts,
             Type = MsgType.GroupChat,
-            MsgId = m.MsgId ?? ""
+            MsgId = m.MsgId ?? "",
+            QuoteFrom = m.QuoteFrom ?? "",
+            QuoteText = m.QuoteText ?? ""
         };
 
         Session.Store.AppendMessage(key, message);
@@ -437,6 +623,7 @@ public partial class MainWindow : Window
         TouchSession(key, group.Name, true, groupId, groupPreview, ts);
 
         if (_chatWindows.TryGetValue(key, out var window)) window.AppendRecord(message);
+        BumpUnread(key, $"{message.FromName}（{group.Name}）", groupPreview);
     }
 
     private ContactItem EnsureContact(string userId, string nickname)
@@ -501,7 +688,8 @@ public partial class MainWindow : Window
             return;
         }
 
-        var members = (m.ToList ?? new List<string>()).ToList();
+        // Members 是群全名单（新客户端才会带）；老客户端只带 ToList，退回那个
+        var members = (m.Members is { Count: > 0 } ? m.Members : m.ToList ?? new List<string>()).ToList();
         if (!members.Contains(from)) members.Add(from);
         if (!members.Contains(Session.UserId)) members.Add(Session.UserId);
 
@@ -539,7 +727,60 @@ public partial class MainWindow : Window
         var session = Sessions.FirstOrDefault(s => s.IsGroup && s.PeerId == groupId);
         if (session is not null) session.Members = record.Members.ToList();
 
+        BroadcastRoster(groupId, record.Name, record.Members, user);
         ShowToast($"{m.FromName ?? user} 加入了群「{record.Name}」");
+    }
+
+    /// <summary>名单变了就广播一次，别的人才知道该给新成员发群消息。</summary>
+    private void BroadcastRoster(string groupId, string groupName, List<string> members, string? joinedUser = null)
+    {
+        var others = members.Where(u => u != Session.UserId).Distinct().ToList();
+        if (others.Count == 0) return;
+
+        var msg = new ChatMessage
+        {
+            Type = MsgType.GroupRoster,
+            GroupId = groupId,
+            GroupName = groupName,
+            Members = members.Distinct().ToList(),
+            ToList = others,
+            Content = joinedUser ?? "",
+            From = Session.UserId,
+            FromName = Session.Nickname,
+            Ts = ChatMessage.Now(),
+            MsgId = ChatMessage.NewId()
+        };
+
+        if (joinedUser is not null)
+            msg.Content = DisplayNameOf(joinedUser);
+        _ = Session.Ws.SendAsync(msg);
+    }
+
+    /// <summary>收到别人的名单同步：把本地群成员换成最新的一份。</summary>
+    private void ApplyGroupRoster(ChatMessage m)
+    {
+        var groupId = m.GroupId ?? "";
+        if (groupId.Length == 0 || m.Members is null || m.Members.Count == 0) return;
+
+        var record = Session.Store.LoadGroups().FirstOrDefault(g => g.GroupId == groupId);
+        if (record is null) return;
+
+        var members = m.Members.Distinct().ToList();
+        if (!members.Contains(Session.UserId)) members.Add(Session.UserId);
+
+        var newJoiners = members.Where(u => !record.Members.Contains(u)).ToList();
+        record.Members = members;
+        Session.Store.UpsertGroup(record);
+
+        var vm = Groups.FirstOrDefault(g => g.GroupId == groupId);
+        if (vm is not null) vm.Members = members.ToList();
+
+        var session = Sessions.FirstOrDefault(s => s.IsGroup && s.PeerId == groupId);
+        if (session is not null) session.Members = members.ToList();
+
+        var joined = newJoiners.FirstOrDefault();
+        if (joined is not null)
+            ShowToast($"{DisplayNameOf(joined)} 加入了群「{record.Name}」");
     }
 
     private async void SendMessage(ChatMessage msg)
@@ -553,13 +794,16 @@ public partial class MainWindow : Window
             ShowToast("当前未连接服务器，这条消息没有发出");
     }
 
-    public MessageRecord? SendChatMessage(string key, bool isGroup, string peerId, string content, List<string> members, string? image = null)
+    public MessageRecord? SendChatMessage(string key, bool isGroup, string peerId, string content, List<string> members,
+        string? image = null, string? quoteFrom = null, string? quoteText = null)
     {
         var msg = new ChatMessage
         {
             Type = isGroup ? MsgType.GroupChat : MsgType.Chat,
             Content = content,
-            Image = string.IsNullOrWhiteSpace(image) ? null : image
+            Image = string.IsNullOrWhiteSpace(image) ? null : image,
+            QuoteFrom = string.IsNullOrWhiteSpace(quoteText) ? null : quoteFrom,
+            QuoteText = string.IsNullOrWhiteSpace(quoteText) ? null : quoteText
         };
 
         if (isGroup)
@@ -586,7 +830,9 @@ public partial class MainWindow : Window
             Image = string.IsNullOrWhiteSpace(image) ? "" : image,
             Ts = msg.Ts,
             Type = msg.Type,
-            MsgId = msg.MsgId
+            MsgId = msg.MsgId,
+            QuoteFrom = string.IsNullOrWhiteSpace(quoteText) ? "" : quoteFrom ?? "",
+            QuoteText = string.IsNullOrWhiteSpace(quoteText) ? "" : quoteText!
         };
 
         Session.Store.AppendMessage(key, record);
@@ -595,6 +841,40 @@ public partial class MainWindow : Window
 
         _ = SendOrWarnAsync(msg);
         return record;
+    }
+
+    // ================= 转发 =================
+
+    /// <summary>账号 → 显示名（备注优先），@ 和成员列表都用它。</summary>
+    public string DisplayNameOf(string userId)
+    {
+        var contact = Contacts.FirstOrDefault(c => string.Equals(c.UserId, userId, StringComparison.OrdinalIgnoreCase));
+        return contact?.DisplayName ?? userId;
+    }
+
+    /// <summary>转发面板的候选会话：除了当前这个，别的单聊和群都能选。</summary>
+    public List<SessionItem> ForwardTargets(string exceptKey) =>
+        Sessions.Where(s => s.Key != exceptKey).ToList();
+
+    public bool ForwardMessage(MessageItem item, SessionItem target) =>
+        ForwardMessage(new MessageRecord
+        {
+            Content = item.Content,
+            Image = item.Image,
+            FileId = item.FileId,
+            Revoked = item.Revoked
+        }, target);
+
+    /// <summary>把一条已有消息转发到另一个会话。文件卡片暂不支持（路径属于原发送者）。</summary>
+    public bool ForwardMessage(MessageRecord record, SessionItem target)
+    {
+        if (!string.IsNullOrWhiteSpace(record.FileId)) return false;
+        if (record.Revoked) return false;
+        if (string.IsNullOrWhiteSpace(record.Content) && string.IsNullOrWhiteSpace(record.Image)) return false;
+
+        var image = string.IsNullOrWhiteSpace(record.Image) ? null : record.Image;
+        var record2 = SendChatMessage(target.Key, target.IsGroup, target.PeerId, record.Content ?? "", target.Members, image);
+        return record2 is not null;
     }
 
     /// <summary>文件已经在云端了，这里只发一条带路径和密钥的卡片消息。</summary>
@@ -670,6 +950,12 @@ public partial class MainWindow : Window
     {
         _spaceTimer?.Stop();
         _spaceTimer = null;
+        if (_tray is not null)
+        {
+            _tray.Visible = false;
+            _tray.Dispose();
+            _tray = null;
+        }
         Session.Ws.MessageReceived -= OnWsMessage;
         Session.Ws.StateChanged -= OnWsState;
         foreach (var window in _chatWindows.Values.ToList()) window.Close();
@@ -782,6 +1068,7 @@ public partial class MainWindow : Window
 
     private void OpenChat(SessionItem s)
     {
+        ClearUnread(s.Key);
         if (_chatWindows.TryGetValue(s.Key, out var existing) && existing.IsVisible)
         {
             existing.Activate();
@@ -821,6 +1108,67 @@ public partial class MainWindow : Window
         SetTab(1);
         SetSubTab(true);
         OpenChat(session);
+    }
+
+    /// <summary>群里任何成员都能把好友拉进来：选人 → 发邀请，名单一起带上。</summary>
+    public void InviteToGroup(SessionItem? session)
+    {
+        if (session is null || !session.IsGroup) return;
+
+        var members = session.Members.ToList();
+        var candidates = Contacts.Where(c => !members.Contains(c.UserId)).ToList();
+        if (candidates.Count == 0)
+        {
+            ShowToast("你的好友都已经在这个群里了");
+            return;
+        }
+
+        var window = new Window
+        {
+            Title = $"邀请好友进「{session.Title}」",
+            Width = 320,
+            Height = 430,
+            Owner = this,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            ResizeMode = ResizeMode.NoResize,
+            Background = Brushes.White
+        };
+
+        var list = new ListBox
+        {
+            Margin = new Thickness(12, 12, 12, 0),
+            BorderThickness = new Thickness(0),
+            SelectionMode = SelectionMode.Multiple,
+            DisplayMemberPath = "DisplayName"
+        };
+        foreach (var c in candidates) list.Items.Add(c);
+
+        var ok = new Button { Content = "发出邀请", Height = 30, Margin = new Thickness(12, 10, 12, 12), IsDefault = true };
+        ok.Click += (_, _) =>
+        {
+            var picked = list.SelectedItems.OfType<ContactItem>().ToList();
+            if (picked.Count == 0) { ShowToast("先点几个好友（按住 Ctrl 可多选）"); return; }
+
+            window.Close();
+            var roster = members.Concat(picked.Select(p => p.UserId)).Distinct().ToList();
+            SendMessage(new ChatMessage
+            {
+                Type = MsgType.GroupInvite,
+                GroupId = session.PeerId,
+                GroupName = session.Title,
+                Members = roster,
+                ToList = picked.Select(p => p.UserId).ToList(),
+                Content = ""
+            });
+            ShowToast($"已向 {picked.Count} 位好友发出进群邀请");
+        };
+
+        var dock = new DockPanel();
+        DockPanel.SetDock(ok, Dock.Bottom);
+        dock.Children.Add(ok);
+        dock.Children.Add(list);
+        window.Content = dock;
+        window.ShowDialog();
     }
 
     private void OpenSecurity_Click(object sender, RoutedEventArgs e)
@@ -1099,6 +1447,22 @@ public partial class MainWindow : Window
                     c.DisplayName, false, c.UserId, c.Signature, c.Online));
                 menu.Items.Add(chat);
 
+                var card = new MenuItem { Header = "查看资料" };
+                card.Click += (_, _) => ShowProfileCard(c);
+                menu.Items.Add(card);
+
+                var remark = new MenuItem { Header = "修改备注" };
+                remark.Click += (_, _) => EditRemark(c);
+                menu.Items.Add(remark);
+
+                var mute = new MenuItem { Header = c.Muted ? "取消免打扰" : "消息免打扰", IsCheckable = true, IsChecked = c.Muted };
+                mute.Click += (_, _) => ToggleMute(c);
+                menu.Items.Add(mute);
+
+                var block = new MenuItem { Header = c.Blocked ? "移出黑名单" : "加入黑名单" };
+                block.Click += (_, _) => ToggleBlock(c);
+                menu.Items.Add(block);
+
                 var del = new MenuItem { Header = "删除聊天记录" };
                 del.Click += (_, _) =>
                 {
@@ -1119,6 +1483,11 @@ public partial class MainWindow : Window
                 chat.Click += (_, _) => OpenChat(EnsureSession(LocalStore.ConversationKey(g.GroupId, true),
                     g.Name, true, g.GroupId, "", false));
                 menu.Items.Add(chat);
+
+                var invite = new MenuItem { Header = "邀请好友进群" };
+                invite.Click += (_, _) => InviteToGroup(Sessions.FirstOrDefault(x => x.Key == LocalStore.ConversationKey(g.GroupId, true))
+                    ?? EnsureSession(LocalStore.ConversationKey(g.GroupId, true), g.Name, true, g.GroupId, "", false));
+                menu.Items.Add(invite);
 
                 var leave = new MenuItem { Header = "退出群聊" };
                 leave.Click += (_, _) =>
@@ -1142,6 +1511,114 @@ public partial class MainWindow : Window
         }
 
         menu.IsOpen = true;
+    }
+
+    // ================= 资料卡 / 备注 / 免打扰 =================
+
+    private void ShowProfileCard(ContactItem c) =>
+        new ProfileCardWindow(c.UserId, c.DisplayName, c.Signature, c.Online, false, c.Avatar)
+        {
+            Owner = this
+        }.Show();
+
+    private void EditRemark(ContactItem c)
+    {
+        var value = PromptText("修改备注", $"给「{c.Nickname}」起个你自己的名字（留空则显示原昵称）", c.Remark);
+        if (value is null) return;
+
+        c.Remark = value.Trim();
+        SaveContact(c);
+        var session = Sessions.FirstOrDefault(s => s.Key == LocalStore.ConversationKey(c.UserId, false));
+        if (session is not null) session.Title = c.DisplayName;
+    }
+
+    private void ToggleMute(ContactItem c)
+    {
+        c.Muted = !c.Muted;
+        SaveContact(c);
+        var session = Sessions.FirstOrDefault(s => s.Key == LocalStore.ConversationKey(c.UserId, false));
+        if (session is not null)
+        {
+            session.Muted = c.Muted;
+            if (c.Muted) session.UnreadCount = 0;
+        }
+        UpdateTabDot();
+        ShowToast(c.Muted ? $"已把「{c.DisplayName}」设为免打扰" : $"已取消「{c.DisplayName}」的免打扰");
+    }
+
+    private void ToggleBlock(ContactItem c)
+    {
+        c.Blocked = !c.Blocked;
+        SaveContact(c);
+        var session = Sessions.FirstOrDefault(s => s.Key == LocalStore.ConversationKey(c.UserId, false));
+        if (session is not null && c.Blocked)
+        {
+            session.UnreadCount = 0;
+            UpdateTabDot();
+        }
+        ShowToast(c.Blocked ? $"已把「{c.DisplayName}」拉黑，他发的消息不再显示" : $"已把「{c.DisplayName}」移出黑名单");
+    }
+
+    private void SaveContact(ContactItem c) => Session.Store.UpsertContact(new ContactRecord
+    {
+        UserId = c.UserId,
+        Nickname = c.Nickname,
+        Remark = c.Remark,
+        Signature = c.Signature,
+        Avatar = c.Avatar,
+        Muted = c.Muted,
+        Blocked = c.Blocked
+    });
+
+    /// <summary>一个最小可用的单行输入框。取消返回 null。</summary>
+    private string? PromptText(string title, string label, string value)
+    {
+        var window = new Window
+        {
+            Title = title,
+            Width = 360,
+            SizeToContent = SizeToContent.Height,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Owner = this,
+            ResizeMode = ResizeMode.NoResize,
+            Background = Brushes.White
+        };
+        var panel = new StackPanel { Margin = new Thickness(20) };
+        panel.Children.Add(new TextBlock
+        {
+            Text = label,
+            FontSize = 12.5,
+            Foreground = new SolidColorBrush(Color.FromRgb(0x66, 0x72, 0x7F)),
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 0, 0, 10)
+        });
+        var box = new TextBox
+        {
+            Text = value,
+            Height = 32,
+            Padding = new Thickness(8, 6, 8, 6),
+            MaxLength = 20,
+            VerticalContentAlignment = VerticalAlignment.Center
+        };
+        panel.Children.Add(box);
+
+        var buttons = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Margin = new Thickness(0, 14, 0, 0)
+        };
+        var ok = new Button { Content = "保存", Width = 74, Height = 30, Margin = new Thickness(0, 0, 8, 0), IsDefault = true };
+        var cancel = new Button { Content = "取消", Width = 74, Height = 30, IsCancel = true };
+        buttons.Children.Add(ok);
+        buttons.Children.Add(cancel);
+        panel.Children.Add(buttons);
+        window.Content = panel;
+
+        ok.Click += (_, _) => { window.DialogResult = true; window.Close(); };
+        box.Loaded += (_, _) => { box.Focus(); box.SelectAll(); };
+
+        return window.ShowDialog() == true ? box.Text : null;
     }
 
     private async Task DeleteFriendAsync(ContactItem contact)
@@ -1300,6 +1777,22 @@ public partial class MainWindow : Window
         foreach (var c in dto.Comments)
             vm.Comments.Add(new SpaceCommentItem { UserId = c.UserId, Name = c.Name, Text = c.Text, Ts = c.Ts });
         vm.RefreshReactions();
+    }
+
+    /// <summary>手动刷新按钮：点了就强制重拉一次，顺手把按钮文字变成反馈。</summary>
+    private async void SpaceRefresh_Click(object sender, RoutedEventArgs e)
+    {
+        if (_spaceLoading) return;
+        if (sender is Button button) { button.IsEnabled = false; button.Content = "刷新中…"; }
+        try
+        {
+            await RefreshSpaceAsync();
+            ShowToast("好友分享已刷新");
+        }
+        finally
+        {
+            if (sender is Button b) { b.IsEnabled = true; b.Content = "刷新"; }
+        }
     }
 
     /// <summary>定时自动刷新：只更新已有动态的赞/评论、插入新动态、去掉已删除的，不整页重刷。</summary>
