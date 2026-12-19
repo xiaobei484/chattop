@@ -62,7 +62,7 @@
                                             HorizontalAlignment="Left" Margin="0,8,0,0" Click="ClearAvatar_Click" />
                                 </StackPanel>
                             </StackPanel>
-                            <TextBlock Text="选一张图就行，程序会自动裁成正方形、压成 128×128 的 JPEG 再上传，最大 24KB。"
+                            <TextBlock Text="选一张图就行，程序会自动裁成正方形、压成 256×256 的 JPEG 再上传，最大 500KB。"
                                        FontSize="10.5" Foreground="{StaticResource SubTextBrush}" Margin="2,10,0,0"
                                        TextWrapping="Wrap" />
                         </StackPanel>
