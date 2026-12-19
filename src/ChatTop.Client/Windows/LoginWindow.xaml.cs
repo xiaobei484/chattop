@@ -9,6 +9,8 @@ public partial class LoginWindow : Window
 {
     private string? _ticket;
     private bool _busy;
+    /// <summary>本次手动登录输入的密码，只用来派生备份密钥，用完立刻清空。</summary>
+    private string _password = "";
 
     public LoginWindow()
     {
@@ -73,6 +75,7 @@ public partial class LoginWindow : Window
         var password = PwdBox.Password;
         if (login.Length == 0) { Status("请输入账号或邮箱"); return; }
         if (password.Length == 0) { Status("请输入密码"); return; }
+        _password = password;
 
         _busy = true;
         LoginButton.IsEnabled = false;
@@ -131,7 +134,21 @@ public partial class LoginWindow : Window
     private void Finish(ApiResult r)
     {
         Session.Start(r, AutoLoginBox.IsChecked == true);
+
+        // 登录时手上有密码，顺手派生备份密钥；自动登录则用配置里存的那把
+        if (_password.Length > 0 && r.Account is not null)
+            Session.Sync.UsePassword(_password, r.Account.UserId);
+        _password = "";
+
         OpenMain();
+        RestoreCloud();
+    }
+
+    /// <summary>进主窗口后静默拉一次云端备份，只补本地缺的消息，不覆盖已有的。</summary>
+    private void RestoreCloud()
+    {
+        if (!Session.Sync.Enabled || !Session.Sync.HasKey) return;
+        _ = Task.Run(async () => await Session.Sync.RestoreAsync());
     }
 
     private void OpenMain()
@@ -149,7 +166,10 @@ public partial class LoginWindow : Window
         if (win.ShowDialog() == true && win.Result is not null)
         {
             Session.Start(win.Result, AutoLoginBox.IsChecked == true);
+            if (!string.IsNullOrEmpty(win.Password) && win.Result.Account is not null)
+                Session.Sync.UsePassword(win.Password, win.Result.Account.UserId);
             OpenMain();
+            RestoreCloud();
         }
     }
 
