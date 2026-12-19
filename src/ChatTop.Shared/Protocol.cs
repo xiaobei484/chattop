@@ -21,6 +21,12 @@ public static class MsgType
     public const string Recall = "recall";
     /// <summary>已读回执：单聊专用，「我读到你第 readTs 毫秒之前的消息了」。</summary>
     public const string Read = "read";
+    /// <summary>删除好友：单向通知，服务端只转发，双方各自改本地通讯录。</summary>
+    public const string FriendDelete = "friend_delete";
+    /// <summary>退出群聊：通知群里其他人「我走了」。</summary>
+    public const string GroupLeave = "group_leave";
+    /// <summary>资料变更（昵称 / 头像 / 签名）：发给好友，让对面列表里的我立刻刷新。</summary>
+    public const string Profile = "profile";
     public const string Presence = "presence";
     public const string AutoReply = "auto_reply";
     public const string System = "system";
@@ -59,6 +65,8 @@ public class ChatMessage
     public string? UserId { get; set; }
     public bool? Online { get; set; }
     public string? Signature { get; set; }
+    /// <summary>profile 专用：新头像 Base64（空字符串表示已经恢复默认头像）。</summary>
+    public string? Avatar { get; set; }
     public List<string>? OnlineUsers { get; set; }
 
     public static string NewId() => Guid.NewGuid().ToString("N")[..12];
@@ -244,6 +252,52 @@ public class SecSendCodeRequest
     public string NewEmail { get; set; } = "";
 }
 
+// ---------- 好友分享（空间） ----------
+
+public class SpaceCommentDto
+{
+    public string UserId { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string Text { get; set; } = "";
+    public long Ts { get; set; }
+}
+
+/// <summary>一条动态。图片是压缩后的 JPEG Base64（跟聊天图一样，单张 45KB 以内）。</summary>
+public class SpacePostDto
+{
+    public string Id { get; set; } = "";
+    public string AuthorId { get; set; } = "";
+    public string AuthorName { get; set; } = "";
+    public string Text { get; set; } = "";
+    public List<string> Images { get; set; } = new();
+    public long Ts { get; set; }
+    /// <summary>可见范围：发布那一刻通讯录里的好友，不含自己。</summary>
+    public List<string> Audience { get; set; } = new();
+    public List<string> Likes { get; set; } = new();
+    public List<SpaceCommentDto> Comments { get; set; } = new();
+}
+
+public class SpacePostRequest
+{
+    public string Token { get; set; } = "";
+    public string Text { get; set; } = "";
+    public List<string> Images { get; set; } = new();
+    public List<string> Audience { get; set; } = new();
+}
+
+public class SpaceIdRequest
+{
+    public string Token { get; set; } = "";
+    public string PostId { get; set; } = "";
+}
+
+public class SpaceCommentRequest
+{
+    public string Token { get; set; } = "";
+    public string PostId { get; set; } = "";
+    public string Text { get; set; } = "";
+}
+
 public class AccountDto
 {
     public string UserId { get; set; } = "";
@@ -294,6 +348,10 @@ public class ApiResult
     public List<BlobInfoDto>? Backups { get; set; }
     /// <summary>拉取到的单个会话密文。</summary>
     public ConversationBlobDto? Conversation { get; set; }
+    /// <summary>好友分享时间线。</summary>
+    public List<SpacePostDto>? Posts { get; set; }
+    /// <summary>发布 / 点赞 / 评论之后返回的最新一条。</summary>
+    public SpacePostDto? Post { get; set; }
 
     public static ApiResult Fail(string msg) => new() { Ok = false, Message = msg };
     public static ApiResult Success(string msg = "") => new() { Ok = true, Message = msg };

@@ -89,6 +89,15 @@ public partial class ChatWindow : Window
         }.ShowDialog();
     }
 
+    /// <summary>好友改了昵称/签名：窗口标题和副标题跟着变。</summary>
+    public void SetPeerInfo(string title, string signature)
+    {
+        _session.Title = title;
+        _session.Signature = signature;
+        PeerName.Text = title;
+        PeerSub.Text = _session.IsGroup ? $"{_session.Members.Count} 人" : signature;
+    }
+
     public void SetOnline(bool online)
     {
         _session.Online = online;

@@ -23,6 +23,13 @@ public partial class MainWindow : Window
     private DispatcherTimer? _toastTimer;
     private int _tab;
 
+    // ---- 好友分享 ----
+    private readonly ObservableCollection<SpacePostItem> _spacePosts = new();
+    private readonly List<string> _spaceImages = new();
+    private bool _spaceLoaded;
+    private bool _spaceLoading;
+    private long _lastProfileBroadcast;
+
     /// <summary>退出登录时置 true：关窗不退出整个程序。</summary>
     public bool LoggingOut { get; set; }
 
@@ -38,6 +45,7 @@ public partial class MainWindow : Window
         SessionList.ItemsSource = Sessions;
         ContactList.ItemsSource = Contacts;
         GroupList.ItemsSource = Groups;
+        SpaceFeed.ItemsSource = _spacePosts;
 
         LoadAll();
 
@@ -52,7 +60,11 @@ public partial class MainWindow : Window
             : new SolidColorBrush(Color.FromRgb(0xE2, 0xB9, 0x3B));
         ConnText.Text = Session.Ws.Connected ? "已连接" : "连接中…";
 
-        Loaded += async (_, _) => await PushPendingAutoReplyAsync();
+        Loaded += async (_, _) =>
+        {
+            await PushPendingAutoReplyAsync();
+            BroadcastProfile();      // 一上线就把自己的昵称/头像推给好友，省得他们那边还是旧的
+        };
     }
 
     // ================= 本地数据 =================
@@ -205,7 +217,11 @@ public partial class MainWindow : Window
             : new SolidColorBrush(Color.FromRgb(0xE2, 0xB9, 0x3B));
         ConnText.Text = connected ? "已连接" : "连接中…";
 
-        if (connected) _ = PushPendingAutoReplyAsync();
+        if (connected)
+        {
+            _ = PushPendingAutoReplyAsync();
+            BroadcastProfile();       // 断线重连后补一次，5 分钟内不会重复发
+        }
         else
         {
             foreach (var c in Contacts) c.Online = false;
@@ -251,14 +267,23 @@ public partial class MainWindow : Window
             case MsgType.GroupAccept:
                 HandleGroupAccept(m);
                 break;
-            case MsgType.GroupReject:
-                ShowToast($"{m.FromName ?? m.From} 拒绝了群邀请");
-                break;
             case MsgType.Recall:
                 ApplyRecall(m);
                 break;
             case MsgType.Read:
                 ApplyReadReceipt(m);
+                break;
+            case MsgType.Profile:
+                ApplyProfile(m);
+                break;
+            case MsgType.FriendDelete:
+                ApplyFriendDelete(m);
+                break;
+            case MsgType.GroupLeave:
+                ApplyGroupLeave(m);
+                break;
+            case MsgType.GroupReject:
+                ShowToast($"{m.FromName ?? m.From} 拒绝了群邀请");
                 break;
             case MsgType.System:
             case MsgType.Error:
@@ -671,7 +696,11 @@ public partial class MainWindow : Window
 
     private void Tab_Contact_Click(object sender, RoutedEventArgs e) => SetTab(1);
 
-    private void Tab_Space_Click(object sender, RoutedEventArgs e) => SetTab(2);
+    private void Tab_Space_Click(object sender, RoutedEventArgs e)
+    {
+        SetTab(2);
+        _ = LoadSpaceAsync();
+    }
 
     private void SetSubTab(bool group)
     {
@@ -802,6 +831,7 @@ public partial class MainWindow : Window
         NickText.Text = Session.Nickname;
         RefreshSelfAvatar();
         AvatarText.Text = Session.Nickname.Length > 0 ? Session.Nickname[..1] : "C";
+        BroadcastProfile();           // 换了头像/昵称/签名，好友那边立刻同步
     }
 
     private void Export_Click(object sender, RoutedEventArgs e)
@@ -908,5 +938,516 @@ public partial class MainWindow : Window
             _toastTimer?.Stop();
         };
         _toastTimer.Start();
+    }
+
+    // ================= 资料同步（好友换头像/昵称/签名） =================
+
+    /// <summary>把自己的昵称、签名、头像推给通讯录里的好友。5 分钟内只发一次，断线重连不会刷屏。</summary>
+    public void BroadcastProfile()
+    {
+        if (Session.Me is null || Contacts.Count == 0) return;
+        var now = ChatMessage.Now();
+        if (now - _lastProfileBroadcast < 5 * 60_000) return;
+        _lastProfileBroadcast = now;
+
+        var msg = new ChatMessage
+        {
+            Type = MsgType.Profile,
+            From = Session.UserId,
+            FromName = Session.Nickname,
+            Signature = Session.Signature,
+            Avatar = Session.Me.Avatar,
+            ToList = Contacts.Select(c => c.UserId).ToList(),
+            Ts = now,
+            MsgId = ChatMessage.NewId()
+        };
+        _ = Session.Ws.SendAsync(msg);
+    }
+
+    /// <summary>好友改了资料：更新通讯录、会话标题、开着的聊天窗，以及他发过的动态头像。</summary>
+    private void ApplyProfile(ChatMessage m)
+    {
+        var userId = (m.UserId ?? m.From ?? "").Trim().ToLowerInvariant();
+        if (userId.Length == 0 || userId == Session.UserId) return;
+
+        var contact = Contacts.FirstOrDefault(c => c.UserId.Equals(userId, StringComparison.OrdinalIgnoreCase));
+        if (contact is null) return;   // 不是好友就不管
+
+        var record = Session.Store.LoadContacts()
+                         .FirstOrDefault(c => c.UserId.Equals(userId, StringComparison.OrdinalIgnoreCase))
+                     ?? new ContactRecord { UserId = userId };
+
+        var name = (m.FromName ?? "").Trim();
+        if (name.Length > 0) { contact.Nickname = name; record.Nickname = name; }
+        if (m.Signature is not null) { contact.Signature = m.Signature; record.Signature = m.Signature; }
+        if (m.Avatar is not null) { contact.Avatar = m.Avatar; record.Avatar = m.Avatar; }
+        Session.Store.UpsertContact(record);
+
+        var session = Sessions.FirstOrDefault(s => !s.IsGroup && s.PeerId.Equals(userId, StringComparison.OrdinalIgnoreCase));
+        if (session is not null)
+        {
+            session.Title = contact.DisplayName;
+            session.Avatar = contact.Avatar;
+            session.Signature = contact.Signature;
+        }
+
+        var key = LocalStore.ConversationKey(userId, false);
+        if (_chatWindows.TryGetValue(key, out var window)) window.SetPeerInfo(contact.DisplayName, contact.Signature);
+
+        foreach (var post in _spacePosts.Where(p => p.AuthorId.Equals(userId, StringComparison.OrdinalIgnoreCase)))
+        {
+            post.AuthorName = contact.DisplayName;
+            post.AuthorAvatar = contact.Avatar;
+        }
+    }
+
+    /// <summary>对方把你删了：这边也去掉联系人和会话，聊天记录留在本机。</summary>
+    private void ApplyFriendDelete(ChatMessage m)
+    {
+        var userId = (m.From ?? "").Trim().ToLowerInvariant();
+        if (userId.Length == 0 || userId == Session.UserId) return;
+
+        var contact = Contacts.FirstOrDefault(c => c.UserId.Equals(userId, StringComparison.OrdinalIgnoreCase));
+        var name = contact?.DisplayName ?? (string.IsNullOrWhiteSpace(m.FromName) ? userId : m.FromName);
+        var key = LocalStore.ConversationKey(userId, false);
+
+        Session.Store.RemoveContact(userId);
+        if (contact is not null) Contacts.Remove(contact);
+        if (_chatWindows.TryGetValue(key, out var window)) { window.Close(); _chatWindows.Remove(key); }
+
+        var session = Sessions.FirstOrDefault(s => s.Key == key);
+        if (session is not null) Sessions.Remove(session);
+
+        UpdateEmptyState();
+        ShowToast($"{name} 解除了和你的好友关系");
+    }
+
+    /// <summary>群里有人退了：把成员列表里的他划掉。</summary>
+    private void ApplyGroupLeave(ChatMessage m)
+    {
+        var groupId = (m.GroupId ?? "").Trim();
+        var user = (m.From ?? "").Trim().ToLowerInvariant();
+        if (groupId.Length == 0 || user.Length == 0) return;
+
+        var record = Session.Store.LoadGroups().FirstOrDefault(g => g.GroupId == groupId);
+        if (record is null) return;
+
+        record.Members.RemoveAll(u => string.Equals(u, user, StringComparison.OrdinalIgnoreCase));
+        Session.Store.UpsertGroup(record);
+
+        var vm = Groups.FirstOrDefault(g => g.GroupId == groupId);
+        if (vm is not null) vm.Members = record.Members.ToList();
+
+        var session = Sessions.FirstOrDefault(s => s.IsGroup && s.PeerId == groupId);
+        if (session is not null) session.Members = record.Members.ToList();
+
+        ShowToast($"{m.FromName ?? user} 退出了群「{record.Name}」");
+    }
+
+    // ================= 右键菜单：删好友 / 删记录 / 退群 =================
+
+    private void SessionList_MouseRightButtonUp(object sender, MouseButtonEventArgs e) =>
+        ShowSessionMenu(e, SessionList);
+
+    private void ContactList_MouseRightButtonUp(object sender, MouseButtonEventArgs e) =>
+        ShowSessionMenu(e, ContactList);
+
+    private void GroupList_MouseRightButtonUp(object sender, MouseButtonEventArgs e) =>
+        ShowSessionMenu(e, GroupList);
+
+    private void ShowSessionMenu(MouseButtonEventArgs e, ListBox list)
+    {
+        var item = FindAncestor<ListBoxItem>(e.OriginalSource as DependencyObject);
+        if (item is null) return;
+        e.Handled = true;
+
+        var menu = new ContextMenu { PlacementTarget = item };
+
+        switch (item.DataContext)
+        {
+            case SessionItem s:
+            {
+                var open = new MenuItem { Header = "打开聊天" };
+                open.Click += (_, _) => OpenChat(s);
+                menu.Items.Add(open);
+                if (s.IsGroup)
+                {
+                    var leave = new MenuItem { Header = "退出群聊" };
+                    leave.Click += (_, _) => _ = LeaveGroupAsync(s);
+                    menu.Items.Add(leave);
+                }
+                var del = new MenuItem { Header = "删除聊天记录" };
+                del.Click += (_, _) => _ = DeleteConversationAsync(s);
+                menu.Items.Add(del);
+                break;
+            }
+            case ContactItem c:
+            {
+                var chat = new MenuItem { Header = "发消息" };
+                chat.Click += (_, _) => OpenChat(EnsureSession(LocalStore.ConversationKey(c.UserId, false),
+                    c.DisplayName, false, c.UserId, c.Signature, c.Online));
+                menu.Items.Add(chat);
+
+                var del = new MenuItem { Header = "删除聊天记录" };
+                del.Click += (_, _) =>
+                {
+                    var session = Sessions.FirstOrDefault(x => x.Key == LocalStore.ConversationKey(c.UserId, false));
+                    if (session is not null) _ = DeleteConversationAsync(session);
+                };
+                menu.Items.Add(del);
+
+                menu.Items.Add(new Separator());
+                var remove = new MenuItem { Header = "删除好友" };
+                remove.Click += (_, _) => _ = DeleteFriendAsync(c);
+                menu.Items.Add(remove);
+                break;
+            }
+            case ChatGroup g:
+            {
+                var chat = new MenuItem { Header = "打开群聊" };
+                chat.Click += (_, _) => OpenChat(EnsureSession(LocalStore.ConversationKey(g.GroupId, true),
+                    g.Name, true, g.GroupId, "", false));
+                menu.Items.Add(chat);
+
+                var leave = new MenuItem { Header = "退出群聊" };
+                leave.Click += (_, _) =>
+                {
+                    var session = Sessions.FirstOrDefault(x => x.Key == LocalStore.ConversationKey(g.GroupId, true));
+                    if (session is not null) _ = LeaveGroupAsync(session);
+                };
+                menu.Items.Add(leave);
+
+                var del = new MenuItem { Header = "删除聊天记录" };
+                del.Click += (_, _) =>
+                {
+                    var session = Sessions.FirstOrDefault(x => x.Key == LocalStore.ConversationKey(g.GroupId, true));
+                    if (session is not null) _ = DeleteConversationAsync(session);
+                };
+                menu.Items.Add(del);
+                break;
+            }
+            default:
+                return;
+        }
+
+        menu.IsOpen = true;
+    }
+
+    private async Task DeleteFriendAsync(ContactItem contact)
+    {
+        var answer = MessageBox.Show(
+            $"删除好友「{contact.DisplayName}」（{contact.UserId}）？\n\n" +
+            "他那边的好友列表也会去掉你；本机的聊天记录会保留，需要的话可以再单独删。",
+            "删除好友", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+        if (answer != MessageBoxResult.Yes) return;
+
+        var sent = await Session.Ws.SendAsync(new ChatMessage
+        {
+            Type = MsgType.FriendDelete,
+            To = contact.UserId,
+            From = Session.UserId,
+            FromName = Session.Nickname,
+            Ts = ChatMessage.Now(),
+            MsgId = ChatMessage.NewId()
+        });
+
+        var key = LocalStore.ConversationKey(contact.UserId, false);
+        Session.Store.RemoveContact(contact.UserId);
+        Contacts.Remove(contact);
+        if (_chatWindows.TryGetValue(key, out var window)) { window.Close(); _chatWindows.Remove(key); }
+
+        var session = Sessions.FirstOrDefault(s => s.Key == key);
+        if (session is not null) Sessions.Remove(session);
+        UpdateEmptyState();
+
+        ShowToast(sent ? $"已删除好友 {contact.DisplayName}" : "本地已删除，但没连上服务器：他那边暂时不会收到通知");
+    }
+
+    private Task DeleteConversationAsync(SessionItem session)
+    {
+        var who = session.IsGroup ? $"群「{session.Title}」" : session.Title;
+        var answer = MessageBox.Show(
+            $"删除和{who}的聊天记录？\n\n只删这台电脑上的记录，对方那边不受影响；删掉就找不回来了（导出过备份的除外）。",
+            "删除聊天记录", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+        if (answer != MessageBoxResult.Yes) return Task.CompletedTask;
+
+        if (_chatWindows.TryGetValue(session.Key, out var window)) { window.Close(); _chatWindows.Remove(session.Key); }
+
+        var deleted = Session.Store.DeleteConversation(session.Key);
+        _ = Session.Sync.DeleteAsync(session.Key);
+        Sessions.Remove(session);
+        UpdateEmptyState();
+        ShowToast(deleted ? "聊天记录已删除" : "这个会话本来就是空的");
+        return Task.CompletedTask;
+    }
+
+    private async Task LeaveGroupAsync(SessionItem session)
+    {
+        var group = Groups.FirstOrDefault(g => g.GroupId == session.PeerId);
+        var members = (group?.Members ?? session.Members).Where(u => u != Session.UserId).Distinct().ToList();
+
+        var answer = MessageBox.Show(
+            $"退出群「{session.Title}」？\n\n本机的群和聊天记录会一起删掉，群里其他人会看到你退出了。",
+            "退出群聊", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+        if (answer != MessageBoxResult.Yes) return;
+
+        if (members.Count > 0)
+        {
+            await Session.Ws.SendAsync(new ChatMessage
+            {
+                Type = MsgType.GroupLeave,
+                GroupId = session.PeerId,
+                GroupName = session.Title,
+                ToList = members,
+                From = Session.UserId,
+                FromName = Session.Nickname,
+                Ts = ChatMessage.Now(),
+                MsgId = ChatMessage.NewId()
+            });
+        }
+
+        Session.Store.RemoveGroup(session.PeerId);
+        if (group is not null) Groups.Remove(group);
+        Session.Store.DeleteConversation(session.Key);
+        _ = Session.Sync.DeleteAsync(session.Key);
+        if (_chatWindows.TryGetValue(session.Key, out var window)) { window.Close(); _chatWindows.Remove(session.Key); }
+
+        Sessions.Remove(session);
+        UpdateEmptyState();
+        ShowToast("已退出群聊");
+    }
+
+    // ================= 好友分享 =================
+
+    private async Task LoadSpaceAsync(bool force = false)
+    {
+        if (_spaceLoading || (_spaceLoaded && !force)) return;
+
+        _spaceLoading = true;
+        SpaceLoading.Visibility = Visibility.Visible;
+        try
+        {
+            var r = await Session.Api.GetAsync(
+                $"/api/space/feed?token={Uri.EscapeDataString(Session.Token)}&limit=40");
+            if (!r.Ok)
+            {
+                ShowToast(r.Message);
+                return;
+            }
+
+            _spacePosts.Clear();
+            foreach (var dto in r.Posts ?? new List<SpacePostDto>())
+                _spacePosts.Add(ToPostVm(dto));
+
+            _spaceLoaded = true;
+            UpdateSpaceEmpty();
+        }
+        finally
+        {
+            _spaceLoading = false;
+            SpaceLoading.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private SpacePostItem ToPostVm(SpacePostDto dto)
+    {
+        var vm = new SpacePostItem
+        {
+            Id = dto.Id,
+            AuthorId = dto.AuthorId,
+            AuthorName = dto.AuthorName,
+            Text = dto.Text,
+            Ts = dto.Ts,
+            Audience = dto.Audience.ToList(),
+            Likes = dto.Likes.ToList(),
+            ImageData = dto.Images.ToList()
+        };
+
+        // 通讯录里的昵称和头像优先：好友改了名字/头像，动态上的也一起变
+        var contact = Contacts.FirstOrDefault(c => c.UserId.Equals(dto.AuthorId, StringComparison.OrdinalIgnoreCase));
+        if (contact is not null)
+        {
+            vm.AuthorName = contact.DisplayName;
+            vm.AuthorAvatar = contact.Avatar;
+        }
+        else if (string.Equals(dto.AuthorId, Session.UserId, StringComparison.OrdinalIgnoreCase))
+        {
+            vm.AuthorName = Session.Nickname;
+            vm.AuthorAvatar = Session.Me?.Avatar ?? "";
+        }
+
+        foreach (var c in dto.Comments)
+            vm.Comments.Add(new SpaceCommentItem { UserId = c.UserId, Name = c.Name, Text = c.Text, Ts = c.Ts });
+
+        return vm;
+    }
+
+    private static void ApplyPostUpdate(SpacePostItem vm, SpacePostDto dto)
+    {
+        vm.Likes = dto.Likes.ToList();
+        vm.Comments.Clear();
+        foreach (var c in dto.Comments)
+            vm.Comments.Add(new SpaceCommentItem { UserId = c.UserId, Name = c.Name, Text = c.Text, Ts = c.Ts });
+        vm.RefreshReactions();
+    }
+
+    private void UpdateSpaceEmpty() =>
+        SpaceEmpty.Visibility = _spacePosts.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+
+    private void UpdateSpaceImageHint()
+    {
+        SpaceImageHint.Text = $"配图 {_spaceImages.Count}/4";
+        SpaceImageHint.Foreground = _spaceImages.Count == 0
+            ? (Brush)FindResource("SubTextBrush")
+            : (Brush)FindResource("PrimaryBrush");
+    }
+
+    private void SpacePickImages_Click(object sender, RoutedEventArgs e)
+    {
+        if (_spaceImages.Count >= 4) { ShowToast("最多 4 张图"); return; }
+
+        var dialog = new OpenFileDialog
+        {
+            Title = "选择配图（可多选）",
+            Filter = "图片|*.jpg;*.jpeg;*.png;*.bmp;*.gif;*.webp",
+            Multiselect = true
+        };
+        if (dialog.ShowDialog(this) != true) return;
+
+        foreach (var file in dialog.FileNames)
+        {
+            if (_spaceImages.Count >= 4) { ShowToast("最多 4 张图"); break; }
+            var base64 = ChatImage.FromFile(file, out var error);
+            if (base64 is null) { ShowToast(error ?? "这张图处理失败"); continue; }
+            _spaceImages.Add(base64);
+        }
+        UpdateSpaceImageHint();
+    }
+
+    private async void SpacePublish_Click(object sender, RoutedEventArgs e)
+    {
+        var text = SpaceText.Text.Trim();
+        if (text.Length == 0 && _spaceImages.Count == 0) { ShowToast("写点什么，或者加张图"); return; }
+
+        SpacePublishButton.IsEnabled = false;
+        try
+        {
+            var r = await Session.Api.PostAsync("/api/space/post", new SpacePostRequest
+            {
+                Token = Session.Token,
+                Text = text,
+                Images = _spaceImages.ToList(),
+                Audience = Contacts.Select(c => c.UserId).ToList()
+            });
+
+            if (!r.Ok) { ShowToast(r.Message); return; }
+
+            SpaceText.Clear();
+            _spaceImages.Clear();
+            UpdateSpaceImageHint();
+
+            if (r.Post is not null)
+            {
+                _spacePosts.Insert(0, ToPostVm(r.Post));
+                _spaceLoaded = true;
+                UpdateSpaceEmpty();
+            }
+            ShowToast("已发布到好友分享");
+        }
+        finally
+        {
+            SpacePublishButton.IsEnabled = true;
+        }
+    }
+
+    private async void SpaceLike_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not SpacePostItem post) return;
+
+        var r = await Session.Api.PostAsync("/api/space/like", new SpaceIdRequest
+        {
+            Token = Session.Token,
+            PostId = post.Id
+        });
+        if (!r.Ok) { ShowToast(r.Message); return; }
+        if (r.Post is not null) ApplyPostUpdate(post, r.Post);
+    }
+
+    private async void SpaceComment_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not SpacePostItem post) return;
+        var host = FindAncestor<ContentPresenter>(sender as DependencyObject);
+        var box = host is null ? null : FindChild<TextBox>(host, "CmtBox");
+        await SubmitCommentAsync(post, box);
+    }
+
+    private async void SpaceComment_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter) return;
+        e.Handled = true;
+        if ((sender as FrameworkElement)?.DataContext is not SpacePostItem post) return;
+        await SubmitCommentAsync(post, sender as TextBox);
+    }
+
+    private async Task SubmitCommentAsync(SpacePostItem post, TextBox? box)
+    {
+        var text = (box?.Text ?? "").Trim();
+        if (text.Length == 0) { ShowToast("评论不能为空"); return; }
+
+        var r = await Session.Api.PostAsync("/api/space/comment", new SpaceCommentRequest
+        {
+            Token = Session.Token,
+            PostId = post.Id,
+            Text = text
+        });
+        if (!r.Ok) { ShowToast(r.Message); return; }
+
+        if (box is not null) box.Clear();
+        if (r.Post is not null) ApplyPostUpdate(post, r.Post);
+    }
+
+    private async void SpaceDelete_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not SpacePostItem post) return;
+        if (MessageBox.Show("删除这条动态？好友那边也会一起消失。", "删除动态",
+                MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+
+        var r = await Session.Api.PostAsync("/api/space/delete", new SpaceIdRequest
+        {
+            Token = Session.Token,
+            PostId = post.Id
+        });
+        if (!r.Ok) { ShowToast(r.Message); return; }
+
+        _spacePosts.Remove(post);
+        UpdateSpaceEmpty();
+    }
+
+    // ================= 视觉树小工具 =================
+
+    private static T? FindAncestor<T>(DependencyObject? node) where T : DependencyObject
+    {
+        while (node is not null)
+        {
+            if (node is T hit) return hit;
+            node = node is Visual or System.Windows.Media.Media3D.Visual3D
+                ? VisualTreeHelper.GetParent(node)
+                : LogicalTreeHelper.GetParent(node);
+        }
+        return null;
+    }
+
+    private static T? FindChild<T>(DependencyObject? parent, string name) where T : FrameworkElement
+    {
+        if (parent is null) return null;
+        var count = VisualTreeHelper.GetChildrenCount(parent);
+        for (var i = 0; i < count; i++)
+        {
+            var child = VisualTreeHelper.GetChild(parent, i);
+            if (child is T hit && hit.Name == name) return hit;
+            var deeper = FindChild<T>(child, name);
+            if (deeper is not null) return deeper;
+        }
+        return null;
     }
 }

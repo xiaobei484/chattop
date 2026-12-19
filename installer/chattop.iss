@@ -1,12 +1,12 @@
 ; chattop Windows 安装包（Inno Setup 6）
 ; 编译： ISCC.exe installer\chattop.iss
-; 输出： publish\chattop-1.1.0-setup.exe
+; 输出： publish\chattop-1.1.1-setup.exe
 ;
 ; 安装位置默认 %LOCALAPPDATA%\Programs\chattop（不需要管理员权限，跟 VS Code 一致）；
 ; 聊天记录与配置写在 %LOCALAPPDATA%\ChatTop，卸载时保留，不删用户数据。
 
 #define AppName "chattop"
-#define AppVersion "1.1.0"
+#define AppVersion "1.1.1"
 #define AppPublisher "chattop"
 #define AppExeName "ChatTop.exe"
 #define SourceExe "..\publish\self-contained\ChatTop.exe"
@@ -27,6 +27,7 @@ SolidCompression=yes
 WizardStyle=modern
 ArchitecturesAllowed=x64
 ArchitecturesInstallIn64BitMode=x64
+SetupIconFile=..\src\ChatTop.Client\assets\app.ico
 UninstallDisplayIcon={app}\{#AppExeName}
 UninstallDisplayName={#AppName} {#AppVersion}
 PrivilegesRequired=lowest

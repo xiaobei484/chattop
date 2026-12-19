@@ -105,6 +105,94 @@
                 </StackPanel>
             </Grid>
         </DataTemplate>
+
+        <DataTemplate x:Key="SpacePostTemplate">
+            <Border Background="White" CornerRadius="9" Padding="10,9" Margin="0,0,0,8">
+                <Border.Effect>
+                    <DropShadowEffect BlurRadius="10" ShadowDepth="1" Opacity="0.05" Color="#1E3C64" />
+                </Border.Effect>
+                <StackPanel>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="34" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Grid Width="30" Height="30" HorizontalAlignment="Left">
+                            <Border CornerRadius="15" Background="{Binding AvatarBrush}">
+                                <TextBlock Text="{Binding Initial}" Foreground="White" FontSize="12"
+                                           Visibility="{Binding InitialVisibility}"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <Ellipse Visibility="{Binding AvatarVisibility}">
+                                <Ellipse.Fill>
+                                    <ImageBrush ImageSource="{Binding AvatarImage}" Stretch="UniformToFill" />
+                                </Ellipse.Fill>
+                            </Ellipse>
+                        </Grid>
+                        <StackPanel Grid.Column="1" Margin="8,0,0,0" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding DisplayName}" FontSize="12.5" FontWeight="SemiBold"
+                                       Foreground="{StaticResource TextBrush}" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Text="{Binding TimeText}" FontSize="10" Foreground="#A7B3BF" Margin="0,2,0,0" />
+                        </StackPanel>
+                        <Button Grid.Column="2" Content="删除" Visibility="{Binding DeleteVisibility}"
+                                Style="{StaticResource LinkButton}" Foreground="#B9C4CE" VerticalAlignment="Top"
+                                Click="SpaceDelete_Click" />
+                    </Grid>
+
+                    <TextBlock Text="{Binding Text}" Visibility="{Binding TextVisibility}" TextWrapping="Wrap"
+                               FontSize="12.5" LineHeight="20" Foreground="{StaticResource TextBrush}" Margin="0,8,0,0" />
+
+                    <ItemsControl ItemsSource="{Binding Images}" Visibility="{Binding ImagesVisibility}" Margin="0,8,0,0">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <WrapPanel />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Width="84" Height="84" CornerRadius="6" Margin="0,0,6,6" ClipToBounds="True">
+                                    <Image Source="{Binding}" Stretch="UniformToFill" />
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+
+                    <Button Style="{StaticResource LinkButton}" HorizontalAlignment="Left" Margin="0,4,0,0"
+                            Click="SpaceLike_Click">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="{Binding LikeGlyph}" FontSize="12" Foreground="{Binding LikeBrush}" />
+                            <TextBlock Text="{Binding LikeText}" FontSize="11.5" Foreground="{Binding LikeBrush}"
+                                       Margin="4,0,0,0" />
+                        </StackPanel>
+                    </Button>
+
+                    <ItemsControl ItemsSource="{Binding Comments}" Visibility="{Binding CommentsVisibility}" Margin="0,4,0,0">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding Line}" TextWrapping="Wrap" FontSize="11.5"
+                                           Foreground="#5C6874" LineHeight="18" Margin="0,1" />
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+
+                    <Grid Margin="0,6,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Border Background="{StaticResource InputBrush}" BorderBrush="{StaticResource LineBrush}"
+                                BorderThickness="1" CornerRadius="6" Padding="8,3">
+                            <TextBox x:Name="CmtBox" BorderThickness="0" Background="Transparent" FontSize="11.5"
+                                     Foreground="{StaticResource TextBrush}" MaxLength="200"
+                                     KeyDown="SpaceComment_KeyDown" />
+                        </Border>
+                        <Button Grid.Column="1" Content="评论" Style="{StaticResource LinkButton}"
+                                Margin="6,0,0,0" Click="SpaceComment_Click" />
+                    </Grid>
+                </StackPanel>
+            </Border>
+        </DataTemplate>
     </Window.Resources>
 
     <Border Margin="12" CornerRadius="12" Background="{StaticResource PanelBrush}">
@@ -178,7 +266,7 @@
 
                 <Button Grid.Column="2" Style="{StaticResource TabButton}" Click="Tab_Space_Click">
                     <StackPanel>
-                        <TextBlock x:Name="TabSpaceText" Text="空间" FontSize="13.5"
+                        <TextBlock x:Name="TabSpaceText" Text="好友分享" FontSize="13.5"
                                    Foreground="{StaticResource SubTextBrush}" HorizontalAlignment="Center" />
                         <Border x:Name="TabSpaceLine" Width="26" Height="2.5" CornerRadius="1"
                                 Background="Transparent" Margin="0,6,0,0" />
@@ -194,7 +282,8 @@
                     <ListBox x:Name="SessionList" Style="{StaticResource PlainList}"
                              ItemContainerStyle="{StaticResource PlainListItem}"
                              ItemTemplate="{StaticResource SessionTemplate}"
-                             MouseDoubleClick="SessionList_MouseDoubleClick" />
+                             MouseDoubleClick="SessionList_MouseDoubleClick"
+                             MouseRightButtonUp="SessionList_MouseRightButtonUp" />
                     <TextBlock x:Name="SessionEmpty" Text="还没有会话&#10;去「联系人」加个好友，或等朋友来找你"
                                FontSize="12" Foreground="#A7B3BF" TextAlignment="Center"
                                HorizontalAlignment="Center" VerticalAlignment="Center" LineHeight="22" />
@@ -223,31 +312,54 @@
                     <ListBox x:Name="ContactList" Grid.Row="1" Style="{StaticResource PlainList}"
                              ItemContainerStyle="{StaticResource PlainListItem}"
                              ItemTemplate="{StaticResource ContactTemplate}"
-                             MouseDoubleClick="ContactList_MouseDoubleClick" />
+                             MouseDoubleClick="ContactList_MouseDoubleClick"
+                             MouseRightButtonUp="ContactList_MouseRightButtonUp" />
 
                     <ListBox x:Name="GroupList" Grid.Row="1" Style="{StaticResource PlainList}"
                              ItemContainerStyle="{StaticResource PlainListItem}"
                              ItemTemplate="{StaticResource GroupTemplate}" Visibility="Collapsed"
-                             MouseDoubleClick="GroupList_MouseDoubleClick" />
+                             MouseDoubleClick="GroupList_MouseDoubleClick"
+                             MouseRightButtonUp="GroupList_MouseRightButtonUp" />
                 </Grid>
 
-                <!-- 空间页：只放 chattop 自己的入口 -->
+                <!-- 好友分享（空间） -->
                 <Grid x:Name="SpacePage" Visibility="Collapsed">
-                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
-                        <Border Width="76" Height="76" CornerRadius="38" Background="#F1F7FE"
-                                HorizontalAlignment="Center">
-                            <TextBlock Text="chattop" FontSize="13" Foreground="{StaticResource PrimaryBrush}"
-                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
-                        </Border>
-                        <TextBlock Text="这里不是 QQ 空间" FontSize="13" Foreground="{StaticResource TextBrush}"
-                                   HorizontalAlignment="Center" Margin="0,14,0,4" />
-                        <TextBlock Text="只借经典 QQ 9.0 的布局，chattop 没有空间内容" FontSize="11"
-                                   Foreground="{StaticResource SubTextBrush}" HorizontalAlignment="Center" />
-                        <Button Content="账号资料与设置" Style="{StaticResource GhostButton}" Margin="0,18,0,0"
-                                HorizontalAlignment="Center" Click="OpenSettings_Click" />
-                        <Button Content="账号安全（浏览器打开）" Style="{StaticResource GhostButton}" Margin="0,8,0,0"
-                                HorizontalAlignment="Center" Click="OpenSecurity_Click" />
-                    </StackPanel>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <Border Grid.Row="0" Background="#F7FBFF" BorderBrush="{StaticResource LineBrush}"
+                            BorderThickness="1" CornerRadius="8" Padding="9,7" Margin="0,0,0,6">
+                        <StackPanel>
+                            <TextBox x:Name="SpaceText" Style="{StaticResource InputBox}" Height="54"
+                                     MaxLength="500" AcceptsReturn="True" TextWrapping="Wrap"
+                                     VerticalScrollBarVisibility="Auto" />
+                            <Grid Margin="0,6,0,0">
+                                <TextBlock x:Name="SpaceImageHint" Text="配图 0/4" FontSize="10.5"
+                                           Foreground="{StaticResource SubTextBrush}" VerticalAlignment="Center"
+                                           Margin="2,0,0,0" />
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                    <Button Content="+ 图片" Style="{StaticResource GhostButton}" Height="27"
+                                            Width="56" Margin="0,0,6,0" Click="SpacePickImages_Click" />
+                                    <Button x:Name="SpacePublishButton" Content="发布"
+                                            Style="{StaticResource PrimaryButton}" Height="27" Width="58"
+                                            Click="SpacePublish_Click" />
+                                </StackPanel>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <Grid Grid.Row="1">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="0,0,-4,0">
+                            <ItemsControl x:Name="SpaceFeed" ItemTemplate="{StaticResource SpacePostTemplate}" />
+                        </ScrollViewer>
+                        <TextBlock x:Name="SpaceEmpty" Text="还没有动态&#10;发一条，好友就能在自己的好友分享里看到"
+                                   FontSize="11.5" Foreground="#A7B3BF" TextAlignment="Center" LineHeight="20"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        <TextBlock x:Name="SpaceLoading" Text="正在加载好友分享…" FontSize="11.5" Foreground="#A7B3BF"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed" />
+                    </Grid>
                 </Grid>
 
                 <Border x:Name="Toast" Visibility="Collapsed" Background="#333A42" CornerRadius="8"

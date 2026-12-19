@@ -62,6 +62,14 @@ public class LocalStore
         SaveContacts(list);
     }
 
+    /// <summary>从通讯录里去掉一个人（删好友 / 对方删了我）。</summary>
+    public void RemoveContact(string userId)
+    {
+        var list = LoadContacts();
+        if (list.RemoveAll(c => string.Equals(c.UserId, userId, StringComparison.OrdinalIgnoreCase)) > 0)
+            SaveContacts(list);
+    }
+
     // ---------- 群 ----------
 
     public List<GroupRecord> LoadGroups() => ReadJson<List<GroupRecord>>(GroupsPath) ?? new List<GroupRecord>();
@@ -74,6 +82,13 @@ public class LocalStore
         list.RemoveAll(g => g.GroupId == group.GroupId);
         list.Add(group);
         SaveGroups(list);
+    }
+
+    public void RemoveGroup(string groupId)
+    {
+        var list = LoadGroups();
+        if (list.RemoveAll(g => string.Equals(g.GroupId, groupId, StringComparison.OrdinalIgnoreCase)) > 0)
+            SaveGroups(list);
     }
 
     // ---------- 会话消息 ----------
@@ -115,6 +130,23 @@ public class LocalStore
         WriteJson(ConversationPath(key), list);
         ConversationChanged?.Invoke(key);
         return true;
+    }
+
+    /// <summary>整段会话记录删掉（删聊天记录 / 退群用）。删完没有这个文件，列表里也就没这个会话了。</summary>
+    public bool DeleteConversation(string key)
+    {
+        var path = ConversationPath(key);
+        if (!File.Exists(path)) return false;
+        try
+        {
+            File.Delete(path);
+            ConversationChanged?.Invoke(key);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     /// <summary>对方读到了 readTs：把自己发的、这个时间之前、还没标已读的都打上标记。</summary>

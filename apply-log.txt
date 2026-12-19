@@ -1,0 +1,23 @@
+Sat Dec 19 08:41:32 UTC 2026
+-rw-r--r-- 1 runner runner 49096 Dec 19 08:41 /tmp/p.txz
+ M deploy/supabase_schema.sql
+ M installer/chattop.iss
+ M site/index.html
+ M src/ChatTop.Client/ChatTop.Client.csproj
+ M src/ChatTop.Client/Models/Models.cs
+ M src/ChatTop.Client/Services/ApiClient.cs
+ M src/ChatTop.Client/Services/CloudSync.cs
+ M src/ChatTop.Client/Services/LocalStore.cs
+ M src/ChatTop.Client/Windows/ChatWindow.xaml.cs
+ M src/ChatTop.Client/Windows/LoginWindow.xaml.cs
+ M src/ChatTop.Client/Windows/MainWindow.xaml
+ M src/ChatTop.Client/Windows/MainWindow.xaml.cs
+ M src/ChatTop.Server/Data/MemoryStore.cs
+ M src/ChatTop.Server/Data/Models.cs
+ M src/ChatTop.Server/Data/SupabaseStore.cs
+ M src/ChatTop.Server/Hub/MessageDispatcher.cs
+ M src/ChatTop.Server/Program.cs
+ M src/ChatTop.Server/Web/Api.cs
+ M src/ChatTop.Shared/Protocol.cs
+?? apply-log.txt
+?? src/ChatTop.Server/Web/SpaceApi.cs

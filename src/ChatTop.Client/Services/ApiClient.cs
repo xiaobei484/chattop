@@ -5,7 +5,7 @@ using ChatTop.Shared;
 
 namespace ChatTop.Client.Services;
 
-/// <summary>账号、资料、安全相关都走 HTTP；聊天走长轮询。</summary>
+/// <summary>账号、资料、安全相关都走 HTTP；聊天走 WebSocket。</summary>
 public class ApiClient
 {
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(25) };
@@ -21,8 +21,11 @@ public class ApiClient
     private static bool LooksLikeHtml(string? text) =>
         !string.IsNullOrWhiteSpace(text) && text.TrimStart().StartsWith("<", StringComparison.Ordinal);
 
+    /// <summary>唤醒进度，登录窗拿它更新状态文字。</summary>
+    public event Action<string>? WakeStatus;
+
     /// <summary>SnapDeploy 的容器名：chattop-25ff9.containers.snapdeploy.app → chattop-25ff9。</summary>
-    private string? WakeUrl()
+    public string? WakeUrl()
     {
         const string suffix = ".containers.snapdeploy.app";
         var host = BaseUrl.Trim().Replace("https://", "").Replace("http://", "").TrimEnd('/');
@@ -31,15 +34,71 @@ public class ApiClient
         return name.Length == 0 ? null : "https://snapdeploy.dev/api/public/wake/" + name;
     }
 
+    /// <summary>一次健康检查（3 秒超时）：通了说明容器已经在跑。</summary>
+    public async Task<bool> PingAsync()
+    {
+        try
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+            using var resp = await Http.GetAsync(Url("/api/health"), cts.Token);
+            var text = await resp.Content.ReadAsStringAsync(cts.Token);
+            return resp.IsSuccessStatusCode && text.Contains("\"ok\":true", StringComparison.Ordinal);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// 启动/登录前先把服务器叫醒：ping 不通就打平台唤醒接口，然后每 3 秒探一次，最多等 maxSeconds。
+    /// 免费档空闲 15 分钟休眠、冷启动 40~90 秒，这一整套都自动做完，用户只需要看进度文字。
+    /// </summary>
+    public async Task<bool> EnsureAwakeAsync(int maxSeconds = 120)
+    {
+        if (await PingAsync()) return true;
+
+        var wake = WakeUrl();
+        if (wake is null) return false;   // 自建服务器没有唤醒接口，只能等它自己起来
+
+        WakeStatus?.Invoke("服务器在休眠，正在唤醒…");
+        _ = WakeOnceAsync(wake);
+
+        var deadline = DateTime.UtcNow.AddSeconds(maxSeconds);
+        var lastCall = DateTime.UtcNow;
+        while (DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(3000);
+            if (await PingAsync())
+            {
+                WakeStatus?.Invoke("服务器已就绪");
+                return true;
+            }
+
+            // 唤醒请求偶尔会被平台吞掉，隔 20 秒补一次
+            if ((DateTime.UtcNow - lastCall).TotalSeconds >= 20)
+            {
+                lastCall = DateTime.UtcNow;
+                _ = WakeOnceAsync(wake);
+            }
+            WakeStatus?.Invoke("正在唤醒服务器…冷启动大约要 1 分钟");
+        }
+
+        WakeStatus?.Invoke("服务器唤醒超时，稍等一下再试");
+        return false;
+    }
+
+    private static async Task WakeOnceAsync(string url)
+    {
+        try { using var _r = await WakeHttp.PostAsync(url, null); } catch { }
+    }
+
     /// <summary>顺手打一下平台唤醒接口，别让用户干等 90 秒还不知道发生了什么。</summary>
     private void TryWakeInBackground()
     {
         var url = WakeUrl();
         if (url is null) return;
-        _ = Task.Run(async () =>
-        {
-            try { using var _r = await WakeHttp.PostAsync(url, null); } catch { }
-        });
+        _ = WakeOnceAsync(url);
     }
 
     private const string SleepHint = "服务端正在从休眠中唤醒（免费档空闲 15 分钟会自动休眠）。唤醒大约需要 40~90 秒，稍等一下再点一次就好，不需要重装或改设置。";

@@ -67,6 +67,7 @@ app.UseCors();
 app.MapApi();
 app.MapSyncApi();
 app.MapAccountApi();
+app.MapSpaceApi();   // 好友分享（空间）
 app.MapImApi();   // HTTP 长轮询传输层（不给 WebSocket 的主机走这条）
 app.MapFileApi(); // 文件上传/下载的签名票据
 

@@ -13,6 +13,29 @@ public class MemoryStore : IStore
     private readonly ConcurrentDictionary<string, MailTicket> _tickets = new();
     private readonly ConcurrentDictionary<string, SecurityEvent> _events = new();
     private readonly ConcurrentDictionary<string, ConversationBlob> _blobs = new();
+    private readonly ConcurrentDictionary<string, SpacePost> _posts = new();
+
+    // ---------- 好友分享 ----------
+
+    public Task<SpacePost?> GetSpacePostAsync(string id) =>
+        Task.FromResult(_posts.TryGetValue(id, out var p) ? Clone(p) : null);
+
+    public Task<List<SpacePost>> ListSpaceFeedAsync(string userId, int limit) =>
+        Task.FromResult(_posts.Values
+            .Where(p => p.AuthorId == userId || p.Audience.Contains(userId, StringComparer.OrdinalIgnoreCase))
+            .OrderByDescending(p => p.Ts).Take(limit).Select(Clone).ToList());
+
+    public Task UpsertSpacePostAsync(SpacePost post)
+    {
+        _posts[post.Id] = Clone(post);
+        return Task.CompletedTask;
+    }
+
+    public Task DeleteSpacePostAsync(string id)
+    {
+        _posts.TryRemove(id, out _);
+        return Task.CompletedTask;
+    }
 
     // ---------- 会话密文 ----------
 
@@ -99,4 +122,13 @@ public class MemoryStore : IStore
 
     private static ConversationBlob Clone(ConversationBlob b) => new()
     { Id = b.Id, UserId = b.UserId, ConvKey = b.ConvKey, UpdatedAt = b.UpdatedAt, Cipher = b.Cipher };
+
+    private static SpacePost Clone(SpacePost p) => new()
+    {
+        Id = p.Id, AuthorId = p.AuthorId, AuthorName = p.AuthorName, Text = p.Text,
+        Images = new List<string>(p.Images), Ts = p.Ts,
+        Audience = new List<string>(p.Audience), Likes = new List<string>(p.Likes),
+        Comments = p.Comments.Select(c => new SpaceComment
+        { UserId = c.UserId, Name = c.Name, Text = c.Text, Ts = c.Ts }).ToList()
+    };
 }

@@ -176,8 +176,10 @@ public static class Api
 
             var deviceId = string.IsNullOrWhiteSpace(req.DeviceId) ? ChatMessage.NewId() : req.DeviceId;
             var ip = Ip(ctx);
+            // 只要这台设备此前成功登录过（设备列表里有它），就算老设备，直接放行。
+            // 以前还额外比较 IP，换个网络（手机热点、校园网、VPN）就要再收一次验证码，太烦了。
             var device = (await store.ListDevicesAsync(account.UserId)).FirstOrDefault(d => d.DeviceId == deviceId);
-            var needCode = device is null || (device.LastIp != ip && !string.IsNullOrWhiteSpace(device.LastIp));
+            var needCode = device is null;
 
             if (needCode)
             {

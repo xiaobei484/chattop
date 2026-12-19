@@ -3,138 +3,283 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>chattop —— 能自己部署的即时聊天软件</title>
-<meta name="description" content="chattop：类经典 QQ 9.0 观感的 Windows 即时聊天软件，WPF 客户端 + ASP.NET Core 服务端，零 NuGet 依赖，可自建服务器。">
+<title>chattop 1.1.1 —— 聊天记录留在本机的 Windows 聊天软件</title>
+<meta name="description" content="chattop：Windows 桌面即时聊天软件。文字消息服务端只转发不落库，记录全存本机；图片随消息走，文件本机加密后直传私有存储；支持撤回、已读回执、群聊、好友分享。">
+<link rel="icon" href="assets/icon-192.png" type="image/png">
+<link rel="icon" href="assets/favicon.ico" sizes="any">
+<link rel="apple-touch-icon" href="assets/icon-192.png">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="chattop">
+<meta property="og:title" content="chattop 1.1.1 —— 记录留在本机，图片文件加密上云">
+<meta property="og:description" content="Windows 桌面聊天：文字消息不落库、文件在本机加密后直传、支持撤回与已读回执。">
+<meta property="og:url" content="https://xiaobei484.github.io/chattop-site/">
+<meta property="og:image" content="https://xiaobei484.github.io/chattop-site/assets/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="chattop 1.1.1：记录留在本机，图片文件加密上云">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="chattop 1.1.1 —— 记录留在本机">
+<meta name="twitter:description" content="Windows 桌面聊天：文字不落库、文件加密直传、撤回与已读回执。">
+<meta name="twitter:image" content="https://xiaobei484.github.io/chattop-site/assets/og.png">
 <style>
-:root{--pri:#1E9FFF;--bg:#f5f9ff;--ink:#2b333b;--sub:#66727f;--line:#e3ecf7}
+:root{--pri:#1E9FFF;--pri-d:#0d88e0;--bg:#f5f9ff;--ink:#2b333b;--sub:#66727f;--line:#e3ecf7;--soft:#e9f4ff;--ok:#2fae6a}
 *{box-sizing:border-box}
-body{margin:0;font-family:-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;color:var(--ink);background:var(--bg);line-height:1.75}
+html{scroll-behavior:smooth}
+body{margin:0;font-family:-apple-system,"Segoe UI","Microsoft YaHei","PingFang SC",sans-serif;color:var(--ink);background:var(--bg);line-height:1.75;-webkit-font-smoothing:antialiased}
 a{color:var(--pri);text-decoration:none}
+a:hover{text-decoration:underline}
 .wrap{max-width:1040px;margin:0 auto;padding:0 20px}
-header{position:sticky;top:0;background:rgba(255,255,255,.93);backdrop-filter:blur(8px);border-bottom:1px solid var(--line);z-index:9}
+
+header{position:sticky;top:0;z-index:9;background:rgba(255,255,255,.9);backdrop-filter:saturate(160%) blur(10px);border-bottom:1px solid var(--line)}
 header .wrap{display:flex;align-items:center;gap:22px;height:60px}
-.logo{font-size:20px;font-weight:700;color:var(--pri);letter-spacing:-.5px}
+.logo{display:flex;align-items:center;gap:9px;font-size:19px;font-weight:700;color:var(--ink);letter-spacing:-.3px}
+.logo img{width:30px;height:30px;border-radius:8px;display:block}
+.logo i{width:26px;height:26px;border-radius:8px;background:linear-gradient(135deg,#45b5ff,var(--pri-d));color:#fff;font-style:normal;font-size:15px;font-weight:700;display:grid;place-items:center}
 header nav{margin-left:auto;display:flex;gap:18px;font-size:14px}
 header nav a{color:var(--sub)}
-header nav a:hover{color:var(--pri)}
-.hero{padding:78px 0 60px;text-align:center;background:linear-gradient(160deg,#e8f3ff,#f9fcff 65%)}
-.hero h1{font-size:44px;margin:0 0 14px;letter-spacing:-1px}
-.hero p{color:var(--sub);font-size:17px;margin:0 auto 30px;max-width:640px}
-.btns{display:flex;gap:14px;justify-content:center;flex-wrap:wrap}
-.btn{display:inline-block;padding:12px 26px;border-radius:10px;font-size:15px;font-weight:600;transition:.15s}
-.btn.pri{background:var(--pri);color:#fff;box-shadow:0 8px 20px rgba(30,159,255,.28)}
-.btn.pri:hover{background:#0d88e0}
+header nav a:hover{color:var(--pri);text-decoration:none}
+
+.hero{padding:72px 0 56px;background:linear-gradient(165deg,#e9f3ff,#f9fcff 60%);border-bottom:1px solid var(--line)}
+.hero .wrap{display:grid;grid-template-columns:1.05fr .95fr;gap:44px;align-items:center}
+.hero h1{font-size:42px;line-height:1.24;margin:0 0 16px;letter-spacing:-.8px}
+.hero h1 span{color:var(--pri)}
+.hero p{color:var(--sub);font-size:16px;margin:0 0 26px;max-width:34em}
+.btns{display:flex;flex-wrap:wrap;gap:12px}
+.btn{display:inline-block;padding:12px 24px;border-radius:10px;font-size:15px;font-weight:600;transition:.15s}
+.btn.pri{background:var(--pri);color:#fff;box-shadow:0 8px 20px rgba(30,159,255,.26)}
+.btn.pri:hover{background:var(--pri-d);text-decoration:none}
 .btn.gho{background:#fff;color:var(--pri);border:1px solid var(--line)}
-.btn.gho:hover{border-color:var(--pri)}
-section{padding:56px 0}
-h2{font-size:24px;margin:0 0 8px}
-.lead{color:var(--sub);margin:0 0 26px}
-.cards{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(250px,1fr))}
-.card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:22px}
-.card h3{margin:0 0 8px;font-size:16px}
-.card p{margin:0;color:var(--sub);font-size:14px}
-.tag{display:inline-block;font-size:12px;color:var(--pri);background:#e9f4ff;border-radius:999px;padding:2px 10px;margin-bottom:10px}
-ol.steps{list-style:none;padding:0;margin:0}
-ol.steps li{background:#fff;border:1px solid var(--line);border-radius:12px;padding:18px 18px 18px 54px;position:relative;margin-bottom:12px;font-size:14px}
-ol.steps li b{display:block;font-size:15px;margin-bottom:2px}
-ol.steps li:before{position:absolute;left:16px;top:17px;width:24px;height:24px;border-radius:8px;background:var(--pri);color:#fff;text-align:center;line-height:24px;font-size:13px;font-weight:700}
-ol.steps li:nth-child(1):before{content:"1"}
-ol.steps li:nth-child(2):before{content:"2"}
-ol.steps li:nth-child(3):before{content:"3"}
-code{background:#eef4fb;border-radius:5px;padding:1px 6px;font-size:13px}
-.note{border-left:3px solid var(--pri);background:#fff;padding:14px 18px;border-radius:0 10px 10px 0;color:var(--sub);font-size:14px}
-.split{display:grid;gap:20px;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));align-items:start}
-footer{border-top:1px solid var(--line);padding:26px 0;color:var(--sub);font-size:13px;text-align:center;background:#fff}
+.btn.gho:hover{border-color:var(--pri);text-decoration:none}
+.meta{font-size:13px;color:#93a3b3;margin-top:16px}
+
+/* 界面示意：纯 CSS 画的结构，不是截图 */
+.mock{background:#fff;border:1px solid var(--line);border-radius:16px;box-shadow:0 18px 40px rgba(30,60,100,.10);overflow:hidden;font-size:12.5px}
+.mock-bar{height:30px;background:#f3f8ff;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:5px;padding:0 12px}
+.mock-bar i{width:7px;height:7px;border-radius:50%;background:#d6e2f0;display:block}
+.mock-tabs{display:flex;gap:16px;height:36px;align-items:center;padding:0 14px;border-bottom:1px solid var(--line);font-size:12px;color:var(--sub)}
+.mock-tabs b{color:var(--pri)}
+.mock-body{display:grid;grid-template-columns:132px 1fr;min-height:236px}
+.mock-list{border-right:1px solid var(--line);padding:8px 0}
+.mock-row{display:flex;gap:8px;padding:7px 10px;align-items:center}
+.mock-row.on{background:var(--soft)}
+.av{width:24px;height:24px;border-radius:7px;background:#cfe6ff;color:var(--pri-d);display:grid;place-items:center;font-size:11px;font-weight:700;flex:none}
+.mock-row .t{font-size:11.5px;font-weight:600;color:var(--ink)}
+.mock-row .s{font-size:10px;color:#8fa1b2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mock-chat{padding:12px 12px 14px;display:flex;flex-direction:column;gap:8px;justify-content:flex-end}
+.bubble{max-width:78%;padding:7px 10px;border-radius:10px;line-height:1.5}
+.bubble.them{background:#f1f5fa;color:#2b333b;align-self:flex-start}
+.bubble.me{background:var(--pri);color:#fff;align-self:flex-end}
+.bubble.sys{background:transparent;color:#9aa9b8;align-self:center;font-size:11px}
+.filecard{align-self:flex-end;display:flex;gap:8px;align-items:center;background:#f2f7fc;border:1px solid #dbe9f7;border-radius:9px;padding:7px 9px;max-width:78%}
+.filecard .nm{font-size:11px;font-weight:600;color:#2b333b}
+.filecard .sz{font-size:10px;color:#8fa1b2}
+.readalign{align-self:flex-end;font-size:9.5px;color:#8fb4d6;margin-top:-2px}
+
+section{padding:54px 0}
+section.alt{background:#fff;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+h2{font-size:24px;margin:0 0 8px;letter-spacing:-.3px}
+.lead{color:var(--sub);font-size:15px;margin:0 0 26px;max-width:44em}
+.cards{display:grid;gap:16px;grid-template-columns:repeat(3,1fr)}
+.card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:20px}
+.alt .card{background:#fbfdff}
+.card .ico{font-size:19px;display:block;margin-bottom:8px}
+.card h3{margin:0 0 6px;font-size:15.5px}
+.card p{margin:0;color:var(--sub);font-size:13.5px}
+.tag{display:inline-block;font-size:11.5px;color:var(--pri-d);background:var(--soft);border-radius:999px;padding:1px 9px;margin-left:6px;vertical-align:2px}
+code{background:#eef4fb;border-radius:5px;padding:1px 6px;font-size:12.5px;word-break:break-all}
+
+table.dl{width:100%;border-collapse:collapse;background:#fff;border:1px solid var(--line);border-radius:14px;overflow:hidden;font-size:14px}
+table.dl th{text-align:left;font-size:12px;color:var(--sub);font-weight:600;background:#f7fbff;padding:10px 14px;border-bottom:1px solid var(--line)}
+table.dl td{padding:14px;border-bottom:1px solid var(--line);vertical-align:middle;color:var(--sub)}
+table.dl tr:last-child td{border-bottom:0}
+table.dl td:first-child{color:var(--ink)}
+table.dl code{background:transparent;padding:0;font-size:13px;color:var(--ink)}
+.btn-sm{padding:7px 16px;font-size:13px;border-radius:8px}
+
+.tree{background:#fff;border:1px solid var(--line);border-radius:14px;padding:18px 20px;font-size:13.5px;color:var(--sub)}
+.tree b{color:var(--ink);font-weight:600}
+.tree div{padding:3px 0;border-bottom:1px dashed var(--line)}
+.tree div:last-child{border-bottom:0}
+.note{background:#fff9ef;border:1px solid #f5e2c3;color:#8a5a17;font-size:13px;padding:12px 14px;border-radius:10px;margin-top:18px}
+.steps{counter-reset:s;display:grid;gap:12px}
+.step{background:#fff;border:1px solid var(--line);border-radius:12px;padding:16px 18px 16px 52px;position:relative;font-size:14px;color:var(--sub)}
+.step b{display:block;color:var(--ink);font-size:15px;margin-bottom:2px}
+.step:before{counter-increment:s;content:counter(s);position:absolute;left:16px;top:16px;width:24px;height:24px;border-radius:8px;background:var(--pri);color:#fff;text-align:center;line-height:24px;font-size:13px;font-weight:700}
+
+footer{padding:32px 0;color:var(--sub);font-size:12.5px;border-top:1px solid var(--line)}
+footer .wrap{display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between}
+
+@media(max-width:860px){
+  .hero{padding:44px 0 36px}
+  .hero .wrap{grid-template-columns:1fr;gap:30px}
+  .hero h1{font-size:32px}
+  .cards{grid-template-columns:1fr}
+  .mock-body{grid-template-columns:112px 1fr}
+  table.dl td:nth-child(3),table.dl th:nth-child(3){display:none}
+}
 </style>
 </head>
 <body>
 
-<header><div class="wrap">
-  <div class="logo">chattop</div>
-  <nav>
-    <a href="#download">下载</a>
-    <a href="#features">功能</a>
-    <a href="#deploy">自建服务端</a>
-    <a href="security.html">安全中心</a>
-    <a href="https://github.com/xiaobei484/chattop">GitHub</a>
-  </nav>
-</div></header>
-
-<div class="hero"><div class="wrap">
-  <h1>chattop</h1>
-  <p>类经典 QQ 9.0 观感的 Windows 聊天软件。WPF 客户端 + ASP.NET Core 服务端，零 NuGet 依赖；服务器可以自己搭，账号和聊天记录落在你自己手里。</p>
-  <div class="btns">
-    <a class="btn pri" href="https://github.com/xiaobei484/chattop/releases/latest">下载 Windows 版</a>
-    <a class="btn gho" href="security.html">打开安全中心</a>
+<header>
+  <div class="wrap">
+    <a class="logo" href="./"><img src="assets/icon-192.png" alt="chattop 图标">chattop</a>
+    <nav>
+      <a href="#features">功能</a>
+      <a href="#private">数据在哪</a>
+      <a href="#download">下载</a>
+      <a href="security.html">安全中心</a>
+      <a href="https://github.com/xiaobei484/chattop">GitHub</a>
+    </nav>
   </div>
-</div></div>
+</header>
 
-<section id="download"><div class="wrap">
-  <h2>下载</h2>
-  <p class="lead">都在 Release 页，按需要挑一个。</p>
-  <div class="cards">
-    <div class="card">
-      <span class="tag">推荐</span>
-      <h3>chattop-1.0.0-setup.exe</h3>
-      <p>安装包。带安装向导，建开始菜单和桌面快捷方式，在「添加或删除程序」里能正常卸载。</p>
+<div class="hero">
+  <div class="wrap">
+    <div>
+      <h1>记录留在本机<br><span>图片文件才走加密上云</span></h1>
+      <p>chattop 是 Windows 桌面聊天软件。文字消息服务端只转发、不落库，聊天记录全在你自己的电脑里；图片压小后随消息走；文件在本机会先用 AES-256-GCM 加密，再直传私有存储，密钥只发给对方。</p>
+      <div class="btns">
+        <a class="btn pri" href="#download">下载 1.1.1</a>
+        <a class="btn gho" href="security.html">打开安全中心</a>
+      </div>
+      <div class="meta">Windows 10 / 11 · 免装 .NET · 服务端地址已内置，打开就能注册</div>
     </div>
-    <div class="card">
-      <span class="tag">免安装</span>
-      <h3>chattop-1.0.0-win64.exe</h3>
-      <p>绿色版，双击就跑。自带运行时，不用装 .NET；删掉文件就等于卸载。</p>
-    </div>
-    <div class="card">
-      <span class="tag">小体积</span>
-      <h3>chattop-1.0.0-win64-framework.exe</h3>
-      <p>要求本机已装 .NET 8 桌面运行时，文件只有几 MB。</p>
-    </div>
-  </div>
-  <p class="note" style="margin-top:18px">只支持 Windows 10 / 11（x64）。首次运行如果跳出「Windows 已保护你的电脑」，点「更多信息 → 仍要运行」——程序没买代码签名证书。</p>
-</div></section>
 
-<section id="features" style="background:#fff;border-top:1px solid var(--line);border-bottom:1px solid var(--line)"><div class="wrap">
-  <h2>能做什么</h2>
-  <p class="lead">不是玩具：注册、二验、群聊、冻结解冻这些都在。</p>
-  <div class="cards">
-    <div class="card"><h3>账号与二次验证</h3><p>邮箱验证码激活；换设备登录要再验一次，密码泄露也进不去。</p></div>
-    <div class="card"><h3>私聊 / 群聊 / 好友</h3><p>WebSocket 长连接，好友申请、群成员、在线状态、签名、离线自动回复。</p></div>
-    <div class="card"><h3>紧急冻结</h3><p>怀疑被盗号时不用登录就能一键冻结，之后必须走邮箱验证码 + 恢复码双因子解冻。</p></div>
-    <div class="card"><h3>安全事件</h3><p>登录、改密、踢线、冻结都记一条，登录后在安全中心能看到时间与 IP。</p></div>
-    <div class="card"><h3>本地存储与导出</h3><p>一个会话一个 JSON 文件，支持整包 ZIP 导出导入，换电脑不丢聊天记录。</p></div>
-    <div class="card"><h3>零 NuGet 依赖</h3><p>服务端只用 BCL，镜像小、构建快，出问题也容易查。</p></div>
-  </div>
-</div></section>
-
-<section id="deploy"><div class="wrap">
-  <h2>自己搭一个服务端</h2>
-  <p class="lead">客户端需要一个能连的地址，仓库里带了 Dockerfile 和 render.yaml。</p>
-  <div class="split">
-    <ol class="steps">
-      <li><b>Render 建 Web Service</b>连仓库，自动识别 <code>render.yaml</code> / <code>Dockerfile</code>。</li>
-      <li><b>Supabase</b>免费 Postgres，把 <code>deploy/supabase_schema.sql</code> 整段执行，拿 URL 和 service_role key。</li>
-      <li><b>EmailJS</b>接自己的发信邮箱，四个凭据填进 Render 的环境变量。</li>
-    </ol>
-    <div class="card">
-      <h3>客户端里填什么</h3>
-      <p>服务端地址填 <code>https://你的域名</code>，长连接会自己换成 <code>wss://</code>。本页面右下角的安全中心，也是拿这个地址去调接口。</p>
-      <p style="margin-top:12px">环境变量：<code>SUPABASE_URL</code>、<code>SUPABASE_SERVICE_KEY</code>、<code>CHATTOP_SECRET</code>、<code>EMAILJS_SERVICE_ID</code>、<code>EMAILJS_TEMPLATE_ID</code>、<code>EMAILJS_PUBLIC_KEY</code>、<code>EMAILJS_PRIVATE_KEY</code>。</p>
+    <div class="mock" aria-label="客户端界面示意">
+      <div class="mock-bar"><i></i><i></i><i></i></div>
+      <div class="mock-tabs"><b>消息</b><span>联系人</span><span>空间</span></div>
+      <div class="mock-body">
+        <div class="mock-list">
+          <div class="mock-row on"><div class="av">林</div><div><div class="t">林深</div><div class="s">［文件］方案-v3.pdf</div></div></div>
+          <div class="mock-row"><div class="av">摸</div><div><div class="t">群-摸鱼小组</div><div class="s">老张：收到，我改完发群里</div></div></div>
+          <div class="mock-row"><div class="av">阿</div><div><div class="t">阿岚</div><div class="s">［已撤回］</div></div></div>
+        </div>
+        <div class="mock-chat">
+          <div class="bubble them">方案我看了，图能补一张吗</div>
+          <div class="bubble me">补好了，顺便把大图也传上去</div>
+          <div class="readalign">已读</div>
+          <div class="filecard"><span>📄</span><div><div class="nm">方案-v3.pdf</div><div class="sz">2.4 MB · 加密上传</div></div></div>
+          <div class="bubble sys">你撤回了一条消息</div>
+        </div>
+      </div>
     </div>
   </div>
-  <p class="note" style="margin-top:18px">不想买服务器也行：本机 <code>dotnet run</code> 起来当调试服，但不配 Supabase 时数据在内存里，重启就没了。</p>
-</div></section>
+</div>
 
-<section style="background:#fff;border-top:1px solid var(--line)"><div class="wrap">
-  <h2>账号被冻结了？</h2>
-  <p class="lead">安全中心不用登录客户端，浏览器就能办。</p>
-  <div class="cards">
-    <div class="card"><h3>紧急冻结</h3><p>只填账号和原因，立即踢掉所有在线设备并禁止登录。</p></div>
-    <div class="card"><h3>解冻</h3><p>邮箱验证码 + 注册时保存的其中一枚恢复码，解冻时必须换新密码。</p></div>
-    <div class="card"><h3>我的账号</h3><p>看登录设备、安全事件，改密码、踢全端、注销账号、换绑邮箱。</p></div>
+<section id="features" class="alt">
+  <div class="wrap">
+    <h2>1.1.1 能做什么</h2>
+    <p class="lead">基础聊天 + 好友分享都在了，重点仍然是“东西存在哪、谁能看见”。</p>
+    <div class="cards">
+      <div class="card"><span class="ico">💬</span><h3>文字消息</h3><p>长轮询传输，服务端只做转发，正文不写库；断线重连后消息照常到达。</p></div>
+      <div class="card"><span class="ico">🖼️</span><h3>图片</h3><p>选图或直接 Ctrl+V 粘贴截图，自动压到长边 720 再发，不用手动处理。</p></div>
+      <div class="card"><span class="ico">📦</span><h3>文件传输<span class="tag">≤50MB</span></h3><p>本机 AES-256-GCM 分块加密后直传私有存储，链接是临时的，密钥随消息发给对方。</p></div>
+      <div class="card"><span class="ico">↩️</span><h3>消息撤回<span class="tag">2 分钟</span></h3><p>右键自己的气泡撤回，双方同时变成一行“已撤回”，图片、文件、正文一起收起。</p></div>
+      <div class="card"><span class="ico">✅</span><h3>已读回执</h3><p>单聊里对方打开窗口读到哪，你这边的气泡下面就出现“已读”；群聊不发已读。</p></div>
+      <div class="card"><span class="ico">👥</span><h3>好友与群聊</h3><p>按账号 ID 加好友、申请与同意，建群拉人、群消息转发，成员名单在你本机。</p></div>
+      <div class="card"><span class="ico">🌤️</span><h3>好友分享<span class="tag">新</span></h3><p>像空间一样发文字加图片动态，只有发布时通讯录里的好友看得到，可以点赞、评论，自己的可以删。</p></div>
+      <div class="card"><span class="ico">🧹</span><h3>管理<span class="tag">新</span></h3><p>右键就能删好友（对方列表同步去掉你）、删聊天记录（只删本机并同步删掉云端备份）、退出群聊。</p></div>
+      <div class="card"><span class="ico">🔄</span><h3>资料同步<span class="tag">新</span></h3><p>好友换了头像、昵称或签名，你的通讯录列表和聊天窗立刻跟着变，不用重登。</p></div>
+      <div class="card"><span class="ico">🌙</span><h3>自动唤醒<span class="tag">新</span></h3><p>免费档服务端会休眠，打开客户端它自己把服务器叫醒并等就绪，不用手动点任何东西。</p></div>
+    </div>
   </div>
-  <div class="btns" style="margin-top:26px;justify-content:flex-start"><a class="btn pri" href="security.html">进入安全中心</a></div>
-</div></section>
+</section>
 
-<footer>chattop 1.0.0 · <a href="https://github.com/xiaobei484/chattop">源码</a> · <a href="https://github.com/xiaobei484/chattop/releases">Release</a> · 本站是纯静态页，不收集任何数据</footer>
+<section id="private">
+  <div class="wrap">
+    <h2>你的数据到底在哪</h2>
+    <p class="lead">这是 chattop 和大多数聊天软件最不一样的地方：服务端不替你保管聊天记录。</p>
+    <div class="cards" style="grid-template-columns:1fr 1fr">
+      <div>
+        <h3 style="font-size:16px;margin:0 0 10px">本机：<code>%LOCALAPPDATA%\ChatTop\</code></h3>
+        <div class="tree">
+          <div><b>_profile.json</b> · 当前账号与 token（不含密码）</div>
+          <div><b>_contacts.json</b> · 通讯录与备注</div>
+          <div><b>_groups.json</b> · 群与成员名单</div>
+          <div><b>u_好友ID.json</b> · 与这位好友的全部消息</div>
+          <div><b>g_群ID.json</b> · 这个群的全部消息</div>
+        </div>
+        <p style="font-size:13px;color:var(--sub);margin-top:12px">每个会话一个 JSON，随时能打开看；导出成 ZIP 拖到新电脑就能带走。</p>
+      </div>
+      <div>
+        <h3 style="font-size:16px;margin:0 0 10px">云端：只有账号和密文</h3>
+        <div class="tree">
+          <div><b>账号表</b> · 账号、邮箱、昵称、头像、签名、恢复码哈希</div>
+          <div><b>文件桶</b> · 只有加密后的密文，服务端没有密钥</div>
+          <div><b>备份表</b> · 你主动开的密文备份，客户端加密后上传</div>
+        </div>
+        <p style="font-size:13px;color:var(--sub);margin-top:12px">文字消息在转发的那一瞬间经过服务端内存，但不落库——服务端换机器、数据库重装，聊天记录都还在你电脑里。文件则只有密文上云，密钥跟着消息发，服务端拿到也解不开。</p>
+        <p style="font-size:13px;margin-top:10px"><a href="https://github.com/xiaobei484/chattop">看源码确认 →</a></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="download" class="alt">
+  <div class="wrap">
+    <h2>下载 1.1.1</h2>
+    <p class="lead">三个包是同一份客户端，按习惯挑一个；聊天记录和配置都写在 <code>%LOCALAPPDATA%\ChatTop</code>，换包不丢数据。</p>
+    <table class="dl">
+      <tr><th>文件</th><th>说明</th><th>适合</th><th></th></tr>
+      <tr>
+        <td><code>chattop-1.1.1-setup.exe</code><span class="tag">推荐</span></td>
+        <td>安装包，带向导，自动建开始菜单与桌面快捷方式，可在“应用和功能”里卸载，无需管理员权限</td>
+        <td>大多数人</td>
+        <td><a class="btn pri btn-sm" href="https://github.com/xiaobei484/chattop/releases/latest">下载</a></td>
+      </tr>
+      <tr>
+        <td><code>chattop-1.1.1-win64.exe</code></td>
+        <td>绿色版，自包含单文件，双击就跑，不往系统里装东西，删掉即卸载</td>
+        <td>不想留安装痕迹</td>
+        <td><a class="btn gho btn-sm" href="https://github.com/xiaobei484/chattop/releases/latest">下载</a></td>
+      </tr>
+      <tr>
+        <td><code>chattop-1.1.1-win64-framework.exe</code></td>
+        <td>依赖框架版，只有几百 KB，需要先装 .NET 8 桌面运行时</td>
+        <td>已装 .NET 8</td>
+        <td><a class="btn gho btn-sm" href="https://github.com/xiaobei484/chattop/releases/latest">下载</a></td>
+      </tr>
+    </table>
+    <div class="note">没有代码签名证书，首次运行会弹 SmartScreen，点“更多信息 → 仍要运行”即可。旧版 1.0.0 只有文字聊天，装过的话建议先卸载再装 1.1.1。</div>
+  </div>
+</section>
+
+<section id="security">
+  <div class="wrap">
+    <h2>账号被盗了怎么办</h2>
+    <p class="lead">冻结很容易，解冻很难——这是故意的。</p>
+    <div class="steps">
+      <div class="step"><div><b>马上冻结。</b>打开<a href="security.html">安全中心</a>，填账号 ID 就冻，不用登录、不用装软件。朋友发现异常也能帮你冻。</div></div>
+      <div class="step"><div><b>盗号者立刻掉线。</b>所有 token 失效，新连接一律拒绝，冻结不会自己过期。</div></div>
+      <div class="step"><div><b>双因子夺回。</b>邮箱验证码 + 注册时下发的一次性恢复码，再强制设新密码，才恢复使用权。</div></div>
+    </div>
+    <div class="note">恢复码只在注册成功时显示一次，请抄下来或随备份放好。它不在邮箱里——所以就算邮箱被盗，对方也解不开冻。</div>
+  </div>
+</section>
+
+<section class="alt">
+  <div class="wrap">
+    <h2>三分钟上手</h2>
+    <p class="lead">服务端已经跑在公网上，装完直接注册，不用填任何地址。</p>
+    <div class="cards">
+      <div class="card"><h3>1 · 装客户端</h3><p>下载安装包一路下一步；绿色版双击就能开。地址内置，打开就是登录页。</p></div>
+      <div class="card"><h3>2 · 注册账号</h3><p>填账号 ID、昵称、邮箱、密码，收一封验证码邮件填进去，账号就激活了。恢复码记得抄下来。</p></div>
+      <div class="card"><h3>3 · 加人开聊</h3><p>在“通讯录”按账号 ID 加好友，对方在线就收到申请；发图、发文件、右键撤回、看“已读”都在聊天窗里。</p></div>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <span>chattop 1.1.1 · 个人项目，不收集数据</span>
+    <span>
+      <a href="security.html">安全中心</a> ·
+      <a href="https://github.com/xiaobei484/chattop">源码</a> ·
+      <a href="https://github.com/xiaobei484/chattop/releases">版本历史</a>
+    </span>
+  </div>
+</footer>
 
 </body>
 </html>

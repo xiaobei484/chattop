@@ -47,6 +47,20 @@ create table if not exists conversation_blobs (
 );
 create unique index if not exists blobs_user_key on conversation_blobs (user_id, conv_key);
 
+-- 好友分享（空间）：一行一条动态。
+-- audience 是「可见范围」，存发布那一刻客户端通讯录里的好友账号（含作者自己），
+-- 服务端不维护好友关系，读的时候只放行 author=我 或 audience 含我。
+create table if not exists space_posts (
+  id         text primary key,
+  author     text not null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  audience   text[] not null default '{}',
+  data       jsonb not null
+);
+create index if not exists posts_created_idx  on space_posts (created_at desc);
+create index if not exists posts_audience_idx on space_posts using gin (audience);
+
 -- 服务端用 service_role key（只放在 Render 环境变量里），会绕过 RLS。
 -- 开 RLS 是为了让 anon key 拿到也读不到东西。
 alter table accounts           enable row level security;
@@ -54,5 +68,6 @@ alter table devices            enable row level security;
 alter table mail_tickets       enable row level security;
 alter table security_events    enable row level security;
 alter table conversation_blobs enable row level security;
+alter table space_posts        enable row level security;
 
 -- 密钥可从旧版本（1.0.0）直接再跑一遍这段，不会影响已有数据。

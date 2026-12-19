@@ -182,6 +182,59 @@ public class MessageDispatcher
                 }
                 break;
             }
+            case MsgType.Profile:
+            {
+                // 资料变更广播：昵称 / 签名 / 头像（Base64）。只按 toList 逐个转发，不落库。
+                msg.UserId = conn.UserId;
+                msg.FromName = conn.Nickname;
+                var json = msg.ToJson();
+                if (msg.ToList is { Count: > 0 })
+                {
+                    foreach (var user in msg.ToList.Where(u => !string.IsNullOrWhiteSpace(u))
+                                                   .Select(u => u.Trim().ToLowerInvariant())
+                                                   .Distinct()
+                                                   .Where(u => u != conn.UserId)
+                                                   .Take(200))
+                    {
+                        await _hub.SendToUserAsync(user, json);
+                    }
+                }
+                break;
+            }
+            case MsgType.FriendDelete:
+            {
+                // 删好友是单向动作：只把这个通知推给对方，让对面也把联系人去掉
+                if (string.IsNullOrWhiteSpace(msg.To) || msg.To == conn.UserId) return;
+                msg.Content = null;
+                msg.ToList = null;
+                if (await _hub.SendToUserAsync(msg.To, msg.ToJson()) == 0)
+                {
+                    await conn.SendAsync(new ChatMessage
+                    {
+                        Type = MsgType.System,
+                        Content = $"对方 {msg.To} 当前不在线：你这边已经删掉了，但他上线后好友列表里还会看到你",
+                        Ts = ChatMessage.Now()
+                    }.ToJson());
+                }
+                break;
+            }
+            case MsgType.GroupLeave:
+            {
+                // 退群：通知群里其他人，各自把成员列表里的我划掉
+                msg.Content = null;
+                var json = msg.ToJson();
+                if (msg.ToList is { Count: > 0 })
+                {
+                    foreach (var user in msg.ToList.Where(u => !string.IsNullOrWhiteSpace(u))
+                                                   .Select(u => u.Trim().ToLowerInvariant())
+                                                   .Distinct()
+                                                   .Where(u => u != conn.UserId))
+                    {
+                        await _hub.SendToUserAsync(user, json);
+                    }
+                }
+                break;
+            }
             case MsgType.Recall:
             {
                 // 撤回只是个通知帧：不落库、不带正文，客户端收到后按 msgId 改自己那份记录

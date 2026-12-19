@@ -122,6 +122,22 @@ public class CloudSync
         }
     }
 
+    /// <summary>本地把某段记录删了，云端那份也一起删，免得换设备又恢复回来。</summary>
+    public async Task DeleteAsync(string convKey)
+    {
+        if (_key is null || string.IsNullOrWhiteSpace(convKey)) return;
+        try
+        {
+            await _api.PostAsync("/api/sync/delete", new SyncDeleteRequest
+            {
+                Token = Session.Token,
+                ConvKey = convKey
+            });
+            Mark($"已删除云端备份 {convKey}");
+        }
+        catch { /* 网络问题就算了，下次整库上传时会覆盖 */ }
+    }
+
     public async Task<(int Pushed, string Message)> PushAllAsync()
     {
         if (_key is null) return (0, "还没拿到同步密钥，请重新登录一次");

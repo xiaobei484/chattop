@@ -325,3 +325,121 @@ public class ProfileData
     /// <summary>离线时改的自动回复先存本地，连上服务器后自动提交一次。</summary>
     public bool PendingAutoReply { get; set; }
 }
+
+// ---------- 好友分享（空间） ----------
+
+public class SpaceCommentItem : Notify
+{
+    public string UserId { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string Text { get; set; } = "";
+    public long Ts { get; set; }
+
+    public string Line => $"{Name}：{Text}";
+}
+
+/// <summary>时间线上的一条动态。图片与头像都按需解码，滚动时不重复解。</summary>
+public class SpacePostItem : Notify
+{
+    public string Id { get; set; } = "";
+    public string AuthorId { get; set; } = "";
+
+    private string _authorName = "";
+    public string AuthorName
+    {
+        get => _authorName;
+        set { Set(ref _authorName, value); Raise(nameof(DisplayName)); Raise(nameof(Initial)); }
+    }
+
+    public string Text { get; set; } = "";
+    public long Ts { get; set; }
+    public List<string> Audience { get; set; } = new();
+    public List<string> Likes { get; set; } = new();
+    public ObservableCollection<SpaceCommentItem> Comments { get; } = new();
+
+    private string _authorAvatar = "";
+    /// <summary>作者头像：优先用通讯录里缓存的那份（好友刚换过头像也能对上）。</summary>
+    public string AuthorAvatar
+    {
+        get => _authorAvatar;
+        set
+        {
+            Set(ref _authorAvatar, value);
+            Raise(nameof(AvatarImage));
+            Raise(nameof(AvatarVisibility));
+            Raise(nameof(InitialVisibility));
+        }
+    }
+
+    private List<string> _imageData = new();
+    public List<string> ImageData
+    {
+        get => _imageData;
+        set
+        {
+            _imageData = value ?? new List<string>();
+            _decoded = null;
+            Raise(nameof(Images));
+            Raise(nameof(ImagesVisibility));
+        }
+    }
+
+    private List<System.Windows.Media.ImageSource>? _decoded;
+    public List<System.Windows.Media.ImageSource> Images
+    {
+        get
+        {
+            if (_decoded is not null) return _decoded;
+            var list = new List<System.Windows.Media.ImageSource>();
+            foreach (var b64 in ImageData)
+            {
+                var img = Services.ChatImage.Decode(b64);
+                if (img is not null) list.Add(img);
+            }
+            _decoded = list;
+            return list;
+        }
+    }
+
+    public System.Windows.Media.ImageSource? AvatarImage => AvatarStore.Decode(AuthorAvatar);
+    public Visibility AvatarVisibility => string.IsNullOrEmpty(AuthorAvatar) ? Visibility.Collapsed : Visibility.Visible;
+    public Visibility InitialVisibility => string.IsNullOrEmpty(AuthorAvatar) ? Visibility.Visible : Visibility.Collapsed;
+    public string Initial => string.IsNullOrEmpty(DisplayName) ? "?" : DisplayName[..1];
+    public Brush AvatarBrush => Avatars.For(AuthorId);
+
+    public string DisplayName => string.IsNullOrWhiteSpace(AuthorName) ? AuthorId : AuthorName;
+
+    public string TimeText
+    {
+        get
+        {
+            if (Ts <= 0) return "";
+            var t = DateTimeOffset.FromUnixTimeMilliseconds(Ts).ToLocalTime();
+            return t.Date == DateTime.Today ? "今天 " + t.ToString("HH:mm") : t.ToString("MM-dd HH:mm");
+        }
+    }
+
+    public Visibility TextVisibility => string.IsNullOrWhiteSpace(Text) ? Visibility.Collapsed : Visibility.Visible;
+    public Visibility ImagesVisibility => ImageData.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+
+    public bool Liked => Likes.Any(u => string.Equals(u, Services.Session.UserId, StringComparison.OrdinalIgnoreCase));
+    public string LikeGlyph => Liked ? "♥" : "♡";
+    public string LikeText => Likes.Count == 0 ? "赞" : $"赞 {Likes.Count}";
+    public Brush LikeBrush => Liked
+        ? new SolidColorBrush(Color.FromRgb(0x1E, 0x9F, 0xFF))
+        : new SolidColorBrush(Color.FromRgb(0x8A, 0x98, 0xA6));
+
+    public Visibility CommentsVisibility => Comments.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+    public bool IsMine => string.Equals(AuthorId, Services.Session.UserId, StringComparison.OrdinalIgnoreCase);
+    public Visibility DeleteVisibility => IsMine ? Visibility.Visible : Visibility.Collapsed;
+
+    /// <summary>点赞 / 评论后刷新绑定字段。</summary>
+    public void RefreshReactions()
+    {
+        Raise(nameof(Liked));
+        Raise(nameof(LikeGlyph));
+        Raise(nameof(LikeText));
+        Raise(nameof(LikeBrush));
+        Raise(nameof(CommentsVisibility));
+    }
+}

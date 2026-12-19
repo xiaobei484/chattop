@@ -10,7 +10,7 @@ public class Account
     /// <summary>pending / active / frozen / deleted</summary>
     public string Status { get; set; } = "pending";
     public string Signature { get; set; } = "";
-    /// <summary>头像：Base64 的 128×128 JPEG/PNG，空表示用昵称首字色块。上限 24KB。</summary>
+    /// <summary>头像：Base64 的 256×256 JPEG/PNG，空表示用昵称首字色块。</summary>
     public string Avatar { get; set; } = "";
     public bool AutoReplyEnabled { get; set; }
     public string AutoReplyText { get; set; } = "";
@@ -84,6 +84,46 @@ public class ConversationBlob
     public string Cipher { get; set; } = "";
 }
 
+/// <summary>
+/// 一条好友分享动态。图片是客户端压过的 JPEG Base64（单张 45KB 以内），服务端只存不解析。
+/// 可见范围存在 audience 里：发布那一刻客户端通讯录里的好友，含作者自己。
+/// </summary>
+public class SpacePost
+{
+    public string Id { get; set; } = "";
+    public string AuthorId { get; set; } = "";
+    public string AuthorName { get; set; } = "";
+    public string Text { get; set; } = "";
+    public List<string> Images { get; set; } = new();
+    public long Ts { get; set; }
+    public List<string> Audience { get; set; } = new();
+    public List<string> Likes { get; set; } = new();
+    public List<SpaceComment> Comments { get; set; } = new();
+
+    public SpacePostDto ToDto() => new()
+    {
+        Id = Id,
+        AuthorId = AuthorId,
+        AuthorName = AuthorName,
+        Text = Text,
+        Images = new List<string>(Images),
+        Ts = Ts,
+        Audience = new List<string>(Audience),
+        Likes = new List<string>(Likes),
+        Comments = Comments.Select(c => c.ToDto()).ToList()
+    };
+}
+
+public class SpaceComment
+{
+    public string UserId { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string Text { get; set; } = "";
+    public long Ts { get; set; }
+
+    public SpaceCommentDto ToDto() => new() { UserId = UserId, Name = Name, Text = Text, Ts = Ts };
+}
+
 public interface IStore
 {
     Task<Account?> GetAccountAsync(string userId);
@@ -106,4 +146,10 @@ public interface IStore
     Task<List<ConversationBlob>> ListBlobsAsync(string userId);
     Task UpsertBlobAsync(ConversationBlob blob);
     Task DeleteBlobAsync(string userId, string convKey);
+
+    // 好友分享（空间）
+    Task<SpacePost?> GetSpacePostAsync(string id);
+    Task<List<SpacePost>> ListSpaceFeedAsync(string userId, int limit);
+    Task UpsertSpacePostAsync(SpacePost post);
+    Task DeleteSpacePostAsync(string id);
 }

@@ -172,6 +172,44 @@ public class SupabaseStore : IStore
         await SendAsync(HttpMethod.Delete,
             $"conversation_blobs?user_id=eq.{Q(userId)}&conv_key=eq.{Q(convKey)}", null, "return=minimal");
 
+    // ---------- 好友分享 ----------
+
+    public async Task<SpacePost?> GetSpacePostAsync(string id)
+    {
+        var rows = await SelectAsync("space_posts", $"id=eq.{Q(id)}&select=data&limit=1");
+        return rows.FirstOrDefault()?["data"]?.Deserialize<SpacePost>(ChatJson.Options);
+    }
+
+    /// <summary>
+    /// 时间线：自己发的 + audience 数组里包含我的。audience 是真列（text[]），
+    /// 所以能直接用 PostgREST 的 cs（contains）过滤，不用把整表拉回来。
+    /// </summary>
+    public async Task<List<SpacePost>> ListSpaceFeedAsync(string userId, int limit)
+    {
+        var uid = Q(userId);
+        var rows = await SelectAsync("space_posts",
+            $"or=(author.eq.{uid},audience.cs.{{{uid}}})&select=data&order=created_at.desc&limit={limit}");
+        return rows.Select(r => r["data"]?.Deserialize<SpacePost>(ChatJson.Options))
+            .Where(p => p is not null).Select(p => p!).ToList();
+    }
+
+    public async Task UpsertSpacePostAsync(SpacePost post)
+    {
+        var body = new JsonObject
+        {
+            ["id"] = post.Id,
+            ["author"] = post.AuthorId,
+            ["created_at"] = Iso(post.Ts),
+            ["updated_at"] = Iso(ChatMessage.Now()),
+            ["audience"] = new JsonArray(post.Audience.Select(u => (JsonNode?)JsonValue.Create(u)).ToArray()),
+            ["data"] = ToNode(post)
+        };
+        await SendAsync(HttpMethod.Post, "space_posts", body, "resolution=merge-duplicates,return=minimal");
+    }
+
+    public async Task DeleteSpacePostAsync(string id) =>
+        await SendAsync(HttpMethod.Delete, $"space_posts?id=eq.{Q(id)}", null, "return=minimal");
+
     // ---------- 底层 ----------
 
     private static string Q(string s) => Uri.EscapeDataString(s);

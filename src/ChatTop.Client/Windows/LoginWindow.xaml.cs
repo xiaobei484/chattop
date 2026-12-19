@@ -27,7 +27,20 @@ public partial class LoginWindow : Window
         PwdBox.KeyDown += (_, e) => { if (e.Key == Key.Enter) Login_Click(this, new RoutedEventArgs()); };
         CodeBox.KeyDown += (_, e) => { if (e.Key == Key.Enter) VerifyCode_Click(this, new RoutedEventArgs()); };
 
-        Loaded += async (_, _) => await TryAutoLoginAsync();
+        // 服务器空闲 15 分钟就休眠，一打开客户端就先把它叫醒，用户在输密码的时候就准备好了
+        Session.Api.WakeStatus += text => Dispatcher.BeginInvoke(new Action(() => Status(text, false)));
+        Loaded += async (_, _) => await BootAsync();
+    }
+
+    /// <summary>服务端是否已确认可用（唤醒过就不必每次点登录都等）。</summary>
+    private bool _serverReady;
+
+    private async Task BootAsync()
+    {
+        Status("正在连接服务器…", false);
+        _serverReady = await Session.Api.EnsureAwakeAsync();
+        Status("", false);
+        await TryAutoLoginAsync();
     }
 
     private void TitleBar_MouseDown(object sender, MouseButtonEventArgs e)
@@ -76,6 +89,14 @@ public partial class LoginWindow : Window
         if (login.Length == 0) { Status("请输入账号或邮箱"); return; }
         if (password.Length == 0) { Status("请输入密码"); return; }
         _password = password;
+
+        // 还没确认服务器醒着就先叫一次，省得用户看到一串英文报错
+        if (!_serverReady)
+        {
+            Status("正在唤醒服务器，稍等一下…", false);
+            _serverReady = await Session.Api.EnsureAwakeAsync();
+            if (!_serverReady) { Status("服务器唤醒超时，稍等一下再点登录", false); return; }
+        }
 
         _busy = true;
         LoginButton.IsEnabled = false;
