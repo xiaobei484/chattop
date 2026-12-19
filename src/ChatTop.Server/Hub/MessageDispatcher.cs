@@ -34,6 +34,23 @@ public class MessageDispatcher
         if (msg.Content is { Length: > 4000 }) msg.Content = msg.Content[..4000];
         msg.To = msg.To?.Trim().ToLowerInvariant();
 
+        // 图片只接受客户端压过的小图：Base64 超过 90KB（约 66KB 原图）直接退回，别把通道撑爆
+        if (msg.Image is not null)
+        {
+            msg.Image = msg.Image.Trim();
+            if (msg.Image.Length == 0) msg.Image = null;
+            else if (msg.Image.Length > 90_000)
+            {
+                await conn.SendAsync(new ChatMessage
+                {
+                    Type = MsgType.Error,
+                    Content = "图片太大，没发出去（上限约 45KB，请换小一点的图）",
+                    Ts = ChatMessage.Now()
+                }.ToJson());
+                return;
+            }
+        }
+
         switch (msg.Type)
         {
             case MsgType.Chat:

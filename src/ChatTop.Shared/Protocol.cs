@@ -35,6 +35,8 @@ public class ChatMessage
     public string? GroupId { get; set; }
     public string? GroupName { get; set; }
     public string? Content { get; set; }
+    /// <summary>聊天图片：压缩后的 JPEG 的 Base64（不带 data: 前缀）。有值就表示这条是图片消息，Content 只当配文。</summary>
+    public string? Image { get; set; }
     public long Ts { get; set; }
     public string? MsgId { get; set; }
     public bool? IsAuto { get; set; }
@@ -159,7 +161,7 @@ public class SignatureRequest
 public class AvatarRequest
 {
     public string Token { get; set; } = "";
-    /// <summary>Base64 图片数据（不带 data: 前缀也兼容），空字符串表示清除头像。</summary>
+    /// <summary>Base64 图片数据（不含 data: 前缀），空字符串表示清除头像。</summary>
     public string Avatar { get; set; } = "";
 }
 

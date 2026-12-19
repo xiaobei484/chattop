@@ -109,7 +109,8 @@ public static class ImApi
             string body;
             using (var reader = new StreamReader(ctx.Request.Body, Encoding.UTF8))
                 body = await reader.ReadToEndAsync();
-            if (body.Length > 32 * 1024) return Results.Json(new { ok = false, error = "消息过大" });
+            // 带图片的消息会长一些：Base64 60KB 左右，留够余量
+            if (body.Length > 128 * 1024) return Results.Json(new { ok = false, error = "消息过大" });
 
             var msg = ChatMessage.Parse(body);
             if (msg is null) return Results.Json(new { ok = false, error = "bad json" });
@@ -132,7 +133,7 @@ public static class ImApi
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         foreach (var kv in Sessions)
         {
-            if (kv.Value.LastSeen == 0) continue;                    // 刚建、还没走过一轮
+            if (kv.Value.LastSeen == 0) continue;                    // 刚建、还没走完一轮
             if (now - kv.Value.LastSeen < IdleTimeout.TotalMilliseconds) continue;
             if (!Sessions.TryRemove(kv.Key, out var gone)) continue;
             await hub.UnregisterAsync(gone.Conn);
