@@ -112,7 +112,10 @@ public partial class MainWindow : Window
         var messages = Session.Store.LoadMessages(s.Key);
         if (messages.Count == 0) return;
         var last = messages[^1];
-        s.LastText = last.IsAuto ? "[自动回复] " + last.Content : last.Content;
+        var text = string.IsNullOrWhiteSpace(last.Image)
+            ? last.Content
+            : "［图片］" + (string.IsNullOrWhiteSpace(last.Content) ? "" : " " + last.Content);
+        s.LastText = last.IsAuto ? "[自动回复] " + text : text;
         s.LastTs = last.Ts;
     }
 
@@ -182,7 +185,7 @@ public partial class MainWindow : Window
         if (index > 0) Sessions.Move(index, 0);
     }
 
-    // ================= WebSocket =================
+    // ================= 长轮询 =================
 
     private void OnWsMessage(ChatMessage msg) =>
         Dispatcher.BeginInvoke(new Action(() => HandleMessage(msg)));
@@ -280,6 +283,7 @@ public partial class MainWindow : Window
             From = from,
             FromName = m.FromName ?? contact.DisplayName,
             Content = m.Content ?? "",
+            Image = m.Image ?? "",
             Ts = ts,
             Type = isAuto ? MsgType.AutoReply : MsgType.Chat,
             MsgId = m.MsgId ?? "",
@@ -287,7 +291,8 @@ public partial class MainWindow : Window
         };
 
         Session.Store.AppendMessage(key, record);
-        TouchSession(key, contact.DisplayName, false, from, record.Content, ts, isAuto);
+        var preview = string.IsNullOrWhiteSpace(record.Image) ? record.Content : "［图片］" + (record.Content.Length == 0 ? "" : " " + record.Content);
+        TouchSession(key, contact.DisplayName, false, from, preview, ts, isAuto);
 
         if (_chatWindows.TryGetValue(key, out var window)) window.AppendRecord(record);
     }
@@ -320,13 +325,15 @@ public partial class MainWindow : Window
             From = m.From ?? "",
             FromName = m.FromName ?? m.From ?? "",
             Content = m.Content ?? "",
+            Image = m.Image ?? "",
             Ts = ts,
             Type = MsgType.GroupChat,
             MsgId = m.MsgId ?? ""
         };
 
         Session.Store.AppendMessage(key, message);
-        TouchSession(key, group.Name, true, groupId, message.Content, ts);
+        var groupPreview = string.IsNullOrWhiteSpace(message.Image) ? message.Content : "［图片］" + (message.Content.Length == 0 ? "" : " " + message.Content);
+        TouchSession(key, group.Name, true, groupId, groupPreview, ts);
 
         if (_chatWindows.TryGetValue(key, out var window)) window.AppendRecord(message);
     }
@@ -445,12 +452,13 @@ public partial class MainWindow : Window
             ShowToast("当前未连接服务器，这条消息没有发出");
     }
 
-    public MessageRecord? SendChatMessage(string key, bool isGroup, string peerId, string content, List<string> members)
+    public MessageRecord? SendChatMessage(string key, bool isGroup, string peerId, string content, List<string> members, string? image = null)
     {
         var msg = new ChatMessage
         {
             Type = isGroup ? MsgType.GroupChat : MsgType.Chat,
-            Content = content
+            Content = content,
+            Image = string.IsNullOrWhiteSpace(image) ? null : image
         };
 
         if (isGroup)
@@ -474,13 +482,15 @@ public partial class MainWindow : Window
             From = Session.UserId,
             FromName = Session.Nickname,
             Content = content,
+            Image = string.IsNullOrWhiteSpace(image) ? "" : image,
             Ts = msg.Ts,
             Type = msg.Type,
             MsgId = msg.MsgId
         };
 
         Session.Store.AppendMessage(key, record);
-        TouchSession(key, Sessions.FirstOrDefault(s => s.Key == key)?.Title ?? peerId, isGroup, peerId, content, msg.Ts);
+        var preview = string.IsNullOrWhiteSpace(image) ? content : "［图片］" + (string.IsNullOrWhiteSpace(content) ? "" : " " + content);
+        TouchSession(key, Sessions.FirstOrDefault(s => s.Key == key)?.Title ?? peerId, isGroup, peerId, preview, msg.Ts);
 
         _ = SendOrWarnAsync(msg);
         return record;
