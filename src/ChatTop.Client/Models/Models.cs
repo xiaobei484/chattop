@@ -171,11 +171,12 @@ public class ChatGroup : Notify
     public string MemberCountText => $"{Members.Count} 人";
 }
 
-public class MessageItem
+public class MessageItem : Notify
 {
     public string From { get; set; } = "";
     public string FromName { get; set; } = "";
     public string Content { get; set; } = "";
+    public string MsgId { get; set; } = "";
     public string Image { get; set; } = "";
     public string FileId { get; set; } = "";
     public string FileName { get; set; } = "";
@@ -184,6 +185,38 @@ public class MessageItem
     public long Ts { get; set; }
     public bool IsMine { get; set; }
     public bool IsAuto { get; set; }
+
+    private bool _revoked;
+    /// <summary>撤回后：气泡里只剩一行灰字，图片/文件/正文都不再显示。</summary>
+    public bool Revoked
+    {
+        get => _revoked;
+        set
+        {
+            Set(ref _revoked, value);
+            Raise(nameof(BubbleText));
+            Raise(nameof(ImageVisibility));
+            Raise(nameof(TextVisibility));
+            Raise(nameof(FileVisibility));
+            Raise(nameof(ReadVisibility));
+            Raise(nameof(RevokedBrush));
+        }
+    }
+
+    private bool _read;
+    /// <summary>单聊里对方已读。</summary>
+    public bool Read
+    {
+        get => _read;
+        set { Set(ref _read, value); Raise(nameof(ReadVisibility)); }
+    }
+
+    /// <summary>真正显示在气泡里的那行字：撤回后换成提示语。</summary>
+    public string BubbleText => Revoked
+        ? (IsMine ? "你撤回了一条消息" : "对方撤回了一条消息")
+        : Content;
+
+    public long RecallLeftMs => Math.Max(0, 120_000 - (DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - Ts));
 
     public string TimeText => Ts > 0
         ? DateTimeOffset.FromUnixTimeMilliseconds(Ts).ToLocalTime().ToString("HH:mm")
@@ -202,14 +235,22 @@ public class MessageItem
     private System.Windows.Media.ImageSource? _bitmap;
 
     public Visibility ImageVisibility =>
-        string.IsNullOrWhiteSpace(Image) ? Visibility.Collapsed : Visibility.Visible;
+        !Revoked && !string.IsNullOrWhiteSpace(Image) ? Visibility.Visible : Visibility.Collapsed;
 
     public Visibility TextVisibility =>
-        string.IsNullOrWhiteSpace(Content) ? Visibility.Collapsed : Visibility.Visible;
+        Revoked || !string.IsNullOrWhiteSpace(Content) ? Visibility.Visible : Visibility.Collapsed;
 
     /// <summary>文件卡片：有 FileId 就显示，标题是文件名，副标题是大小。</summary>
     public Visibility FileVisibility =>
-        string.IsNullOrWhiteSpace(FileId) ? Visibility.Collapsed : Visibility.Visible;
+        !Revoked && !string.IsNullOrWhiteSpace(FileId) ? Visibility.Visible : Visibility.Collapsed;
+
+    /// <summary>撤回后的那行灰字，用自己的颜色，别沿用气泡里的白字/黑字。</summary>
+    public Brush RevokedBrush => IsMine
+        ? new SolidColorBrush(Color.FromRgb(0xDF, 0xF1, 0xFF))
+        : new SolidColorBrush(Color.FromRgb(0x9A, 0xA5, 0xB1));
+
+    /// <summary>气泡文字颜色：撤回提示语单独一套，正文沿用原来的白/黑。</summary>
+    public Brush BubbleForeBrush => Revoked ? RevokedBrush : ForeBrush;
 
     public string FileSizeText => FileSize switch
     {
@@ -224,6 +265,9 @@ public class MessageItem
     public Brush BubbleBrush => IsMine ? new SolidColorBrush(Color.FromRgb(0x1E, 0x9F, 0xFF)) : Brushes.White;
     public Brush ForeBrush => IsMine ? Brushes.White : new SolidColorBrush(Color.FromRgb(0x2B, 0x33, 0x3B));
     public Visibility AutoVisibility => IsAuto ? Visibility.Visible : Visibility.Collapsed;
+
+    /// <summary>只有自己发的、没撤回的、且对方已读，才在气泡下显示「已读」。</summary>
+    public Visibility ReadVisibility => IsMine && Read && !Revoked ? Visibility.Visible : Visibility.Collapsed;
 }
 
 // ---------- 本地文件结构 ----------
@@ -245,6 +289,10 @@ public class MessageRecord
     public string Type { get; set; } = "chat";
     public string MsgId { get; set; } = "";
     public bool IsAuto { get; set; }
+    /// <summary>已撤回：正文清空与否不影响，界面只看这个标记。</summary>
+    public bool Revoked { get; set; }
+    /// <summary>单聊里对方已读（仅对自己发出的消息有意义）。</summary>
+    public bool Read { get; set; }
 }
 
 public class ContactRecord

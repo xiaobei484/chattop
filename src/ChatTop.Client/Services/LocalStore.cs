@@ -9,7 +9,7 @@ namespace ChatTop.Client.Services;
 
 /// <summary>
 /// 本地存储：一会话一 JSON，通讯录/群/资料各一个文件。
-/// 服务端不存聊天记录（除非客户端主动加密备份）；换设备可走导出 ZIP。
+/// 服务端不存聊天记录，换设备靠导出 ZIP、导入 ZIP。
 /// </summary>
 public class LocalStore
 {
@@ -92,6 +92,47 @@ public class LocalStore
 
     public void ReplaceMessages(string key, IEnumerable<MessageRecord> messages) =>
         WriteJson(ConversationPath(key), messages.ToList());
+
+    /// <summary>把某条消息标记为已撤回；找不到或本来就撤回返回 false。</summary>
+    public bool SetRevoked(string key, string msgId)
+    {
+        if (string.IsNullOrEmpty(msgId)) return false;
+        var list = LoadMessages(key);
+        var record = list.FirstOrDefault(m => m.MsgId == msgId);
+        if (record is null || record.Revoked) return false;
+        record.Revoked = true;
+        WriteJson(ConversationPath(key), list);
+        ConversationChanged?.Invoke(key);
+        return true;
+    }
+
+    /// <summary>本地删除一条消息，返回是否删掉了。</summary>
+    public bool DeleteMessage(string key, string msgId)
+    {
+        if (string.IsNullOrEmpty(msgId)) return false;
+        var list = LoadMessages(key);
+        if (list.RemoveAll(m => m.MsgId == msgId) == 0) return false;
+        WriteJson(ConversationPath(key), list);
+        ConversationChanged?.Invoke(key);
+        return true;
+    }
+
+    /// <summary>对方读到了 readTs：把自己发的、这个时间之前、还没标已读的都打上标记。</summary>
+    public int MarkReadUpTo(string key, long readTs, string myUserId)
+    {
+        if (readTs <= 0) return 0;
+        var list = LoadMessages(key);
+        var changed = 0;
+        foreach (var m in list)
+        {
+            if (m.Read || m.Ts > readTs) continue;
+            if (!string.Equals(m.From, myUserId, StringComparison.OrdinalIgnoreCase)) continue;
+            m.Read = true;
+            changed++;
+        }
+        if (changed > 0) WriteJson(ConversationPath(key), list);
+        return changed;
+    }
 
     // ---------- 供云端备份读写的原始接口 ----------
 
