@@ -27,6 +27,14 @@ builder.Services.AddSingleton<TicketService>();
 builder.Services.AddSingleton<ChatHub>();
 builder.Services.AddSingleton<WsEndpoint>();
 
+// 安全中心可以挂 GitHub Pages（纯静态页），跨域调这里的接口。
+// 账号接口本身就靠邮箱验证码 / secToken 鉴权，所以放开来源只影响"谁能发请求"，
+// 拿不到验证码与 token 依然办不成事；限流在服务端，不依赖来源白名单。
+builder.Services.AddCors(o => o.AddDefaultPolicy(p => p
+    .SetIsOriginAllowed(_ => true)
+    .AllowAnyHeader()
+    .AllowAnyMethod()));
+
 var app = builder.Build();
 
 // Render 在反向代理后面，真实客户端 IP 从 X-Forwarded-For 取
@@ -46,6 +54,8 @@ if (settings.Secret.StartsWith("chattop-dev-secret"))
     app.Logger.LogWarning("CHATTOP_SECRET 仍是默认值，公网部署前务必换成随机长字符串。");
 
 app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(30) });
+
+app.UseCors();
 
 app.MapApi();
 
