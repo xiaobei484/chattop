@@ -1,3 +1,4 @@
+using System.IO;
 using ChatTop.Shared;
 using ChatTop.Client.Models;
 using ChatTop.Client.Windows;
@@ -32,11 +33,48 @@ public static class Session
             DeviceName = Config.DeviceName
         };
         Ws = new ImClient();
-        Sync = new CloudSync(Store, Api, Config);
+        Sync = new CloudSync(Store, Api, Config, "");   // 登录后用 UseUser 换成该账号自己的实例
         LocalStore.ConversationChanged = key => Sync.Touch(key);
     }
 
-    /// <summary>登录成功后建立会话：把账号信息写进本地缓存，并启动聊天通道。</summary>
+    /// <summary>
+    /// 登录成功后切到该账号自己的数据目录。
+    /// 1.1.2 之前所有账号共用一个目录，换个账号登录就把上一个账号的通讯录覆盖了，这里按账号分家。
+    /// </summary>
+    public static void UseUser(string userId)
+    {
+        if (string.IsNullOrWhiteSpace(userId)) return;
+
+        var baseDir = Config.DataDir;
+        var userDir = Path.Combine(baseDir, LocalStore.SafeAppId(userId));
+
+        LocalStore.MigrateLegacy(baseDir, userDir, userId);
+        AdoptLegacyKey(userId, baseDir);
+
+        Store = new LocalStore(userDir);
+        Sync = new CloudSync(Store, Api, Config, userId);
+        LocalStore.ConversationChanged = key => Sync.Touch(key);
+    }
+
+    /// <summary>老配置里那把全局备份密钥，只交给它真正的主人，别的账号重新登录时自己派生。</summary>
+    private static void AdoptLegacyKey(string userId, string baseDir)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(Config.SyncKey)) return;
+            if (Config.SyncKeys.ContainsKey(userId)) return;
+
+            var owner = LocalStore.LegacyOwner(baseDir);
+            if (!string.IsNullOrWhiteSpace(owner) && !string.Equals(owner, userId, StringComparison.OrdinalIgnoreCase)) return;
+
+            Config.SyncKeys[userId] = Config.SyncKey;
+            Config.SyncKey = "";
+            Config.Save();
+        }
+        catch { }
+    }
+
+    /// <summary>登录成功后建立会话：把账号信息写进本地缓存，并启动长连接。</summary>
     public static void Start(ApiResult result, bool autoLogin)
     {
         Me = result.Account;

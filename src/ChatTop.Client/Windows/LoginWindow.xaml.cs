@@ -16,7 +16,7 @@ public partial class LoginWindow : Window
     {
         InitializeComponent();
 
-        var profile = Session.Store.LoadProfile();
+        var profile = LocalStore.LoadLatestProfile(Session.Config.DataDir);
         if (profile is not null)
         {
             UserBox.Text = profile.UserId;
@@ -64,7 +64,7 @@ public partial class LoginWindow : Window
 
     private async Task TryAutoLoginAsync()
     {
-        var profile = Session.Store.LoadProfile();
+        var profile = LocalStore.LoadLatestProfile(Session.Config.DataDir);
         if (profile is null || !profile.AutoLogin || string.IsNullOrWhiteSpace(profile.Token)) return;
 
         Status("正在自动登录…", false);
@@ -76,6 +76,7 @@ public partial class LoginWindow : Window
         }
 
         Status("");
+        Session.UseUser(info.Account.UserId);
         Session.Start(new ApiResult { Ok = true, Account = info.Account, Token = profile.Token }, true);
         OpenMain();
     }
@@ -154,6 +155,8 @@ public partial class LoginWindow : Window
 
     private void Finish(ApiResult r)
     {
+        // 先切到这个账号自己的目录，再写资料，否则会写进上一个账号的目录里
+        if (r.Account is not null) Session.UseUser(r.Account.UserId);
         Session.Start(r, AutoLoginBox.IsChecked == true);
 
         // 登录时手上有密码，顺手派生备份密钥；自动登录则用配置里存的那把
@@ -186,6 +189,7 @@ public partial class LoginWindow : Window
         var win = new RegisterWindow { Owner = this };
         if (win.ShowDialog() == true && win.Result is not null)
         {
+            if (win.Result.Account is not null) Session.UseUser(win.Result.Account.UserId);
             Session.Start(win.Result, AutoLoginBox.IsChecked == true);
             if (!string.IsNullOrEmpty(win.Password) && win.Result.Account is not null)
                 Session.Sync.UsePassword(win.Password, win.Result.Account.UserId);

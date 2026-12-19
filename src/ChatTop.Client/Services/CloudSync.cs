@@ -16,16 +16,18 @@ public class CloudSync
     private readonly LocalStore _store;
     private readonly ApiClient _api;
     private readonly AppConfig _cfg;
+    private readonly string _userId;
 
     private byte[]? _key;
     private readonly ConcurrentDictionary<string, CancellationTokenSource> _pending = new();
     private readonly SemaphoreSlim _pushGate = new(1, 1);
 
-    public CloudSync(LocalStore store, ApiClient api, AppConfig cfg)
+    public CloudSync(LocalStore store, ApiClient api, AppConfig cfg, string userId)
     {
         _store = store;
         _api = api;
         _cfg = cfg;
+        _userId = userId ?? "";
         LoadStoredKey();
     }
 
@@ -45,10 +47,11 @@ public class CloudSync
 
     private void LoadStoredKey()
     {
-        if (string.IsNullOrWhiteSpace(_cfg.SyncKey)) return;
+        if (string.IsNullOrWhiteSpace(_userId)) return;
+        if (!_cfg.SyncKeys.TryGetValue(_userId, out var stored) || string.IsNullOrWhiteSpace(stored)) return;
         try
         {
-            var bytes = Convert.FromBase64String(_cfg.SyncKey);
+            var bytes = Convert.FromBase64String(stored);
             if (bytes.Length == 32) _key = bytes;
         }
         catch { /* 配置损坏就当没钥匙，重新登录时再派生 */ }
@@ -59,14 +62,14 @@ public class CloudSync
     {
         if (string.IsNullOrWhiteSpace(password) || string.IsNullOrWhiteSpace(userId)) return;
         _key = BlobCrypto.DeriveKey(password, userId);
-        _cfg.SyncKey = Convert.ToBase64String(_key);
+        _cfg.SyncKeys[userId] = Convert.ToBase64String(_key);
         _cfg.Save();
     }
 
     /// <summary>改密码或换账号后，旧钥匙作废，重新派生并整库覆盖上传。</summary>
     public async Task RekeyAsync(string password, string userId)
     {
-        _cfg.SyncKey = "";
+        _cfg.SyncKeys.Remove(userId);
         _cfg.Save();
         UsePassword(password, userId);
         await PushAllAsync();

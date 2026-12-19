@@ -32,6 +32,92 @@ public class LocalStore
 
     public static string ConversationKey(string userId, bool isGroup) => (isGroup ? "g_" : "u_") + userId;
 
+    /// <summary>账号名转成能当文件夹名的形式（小写，只留字母数字和 _ -）。</summary>
+    public static string SafeAppId(string userId)
+    {
+        var sb = new StringBuilder();
+        foreach (var c in (userId ?? "").Trim().ToLowerInvariant())
+            sb.Append(char.IsLetterOrDigit(c) || c is '_' or '-' or '.' ? c : '_');
+        var s = sb.ToString().Trim('.');
+        return s.Length == 0 ? "unknown" : s;
+    }
+
+    // ---------- 老版本目录迁移 ----------
+
+    private const string LegacyFlag = "_migrated_1_1_2.flag";
+
+    /// <summary>
+    /// 1.1.2 之前所有账号共用一个数据目录，换账号登录会覆盖上一个账号的通讯录。
+    /// 升级后按账号分目录，这里把老目录里的东西搬给<strong>它真正的主人</strong>：
+    /// 老目录里 _profile.json 记着最后一次登录的是谁，只有这个人能继承通讯录和聊天记录。
+    /// </summary>
+    public static void MigrateLegacy(string baseDir, string userDir, string userId)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(baseDir) || string.IsNullOrWhiteSpace(userDir)) return;
+            if (string.Equals(Path.GetFullPath(baseDir), Path.GetFullPath(userDir), StringComparison.OrdinalIgnoreCase)) return;
+            if (!Directory.Exists(baseDir)) return;
+
+            Directory.CreateDirectory(userDir);
+            if (File.Exists(Path.Combine(userDir, LegacyFlag))) return;
+
+            var owner = ReadJson<ProfileData>(Path.Combine(baseDir, "_profile.json"))?.UserId ?? "";
+            var mine = !string.IsNullOrWhiteSpace(owner) && string.Equals(owner, userId, StringComparison.OrdinalIgnoreCase);
+
+            if (mine)
+            {
+                foreach (var file in Directory.GetFiles(baseDir, "*.json"))
+                {
+                    var name = Path.GetFileName(file);
+                    var target = Path.Combine(userDir, name);
+                    if (File.Exists(target)) continue;   // 已有更新的本地数据，不覆盖
+                    File.Copy(file, target, true);
+                }
+            }
+
+            File.WriteAllText(Path.Combine(userDir, LegacyFlag), DateTimeOffset.UtcNow.ToString("O"));
+        }
+        catch { /* 迁移只是尽力而为，失败了就当新目录用，别拦着登录 */ }
+    }
+
+    /// <summary>老目录里最后一次登录的账号（没有就是空串）。</summary>
+    public static string LegacyOwner(string baseDir)
+    {
+        try { return ReadJson<ProfileData>(Path.Combine(baseDir, "_profile.json"))?.UserId ?? ""; }
+        catch { return ""; }
+    }
+
+    /// <summary>在所有账号目录里找最近登录过的那份资料，给登录窗口做“上次登录的是谁”。</summary>
+    public static ProfileData? LoadLatestProfile(string baseDir)
+    {
+        try
+        {
+            ProfileData? best = null;
+            long bestTime = 0;
+
+            void Consider(string path)
+            {
+                var p = ReadJson<ProfileData>(path);
+                if (p is null || string.IsNullOrWhiteSpace(p.UserId)) return;
+                var ticks = File.GetLastWriteTimeUtc(path).Ticks;
+                if (ticks <= bestTime) return;
+                bestTime = ticks;
+                best = p;
+            }
+
+            if (Directory.Exists(baseDir))
+            {
+                foreach (var dir in Directory.GetDirectories(baseDir))
+                    Consider(Path.Combine(dir, "_profile.json"));
+                Consider(Path.Combine(baseDir, "_profile.json"));
+            }
+            return best;
+        }
+        catch { return null; }
+    }
+
+
     private string ConversationPath(string key) => Path.Combine(Dir, SafeName(key) + ".json");
 
     private static string SafeName(string name)

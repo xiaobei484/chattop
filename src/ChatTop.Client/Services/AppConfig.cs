@@ -13,8 +13,10 @@ public class AppConfig
     public string DeviceName { get; set; } = "";
     /// <summary>是否把聊天记录加密备份到云端。</summary>
     public bool CloudSync { get; set; } = true;
-    /// <summary>由登录密码派生的备份密钥（Base64，32 字节），只用于加解密本机要上传的记录。</summary>
+    /// <summary>旧的全局备份密钥：1.1.2 之前所有账号共用一把，升级后按账号搬到 <see cref="SyncKeys"/>。</summary>
     public string SyncKey { get; set; } = "";
+    /// <summary>每个账号自己的备份密钥（Base64，32 字节），同一台电脑登多个账号也不会串。</summary>
+    public Dictionary<string, string> SyncKeys { get; set; } = new();
 
     public static string Root =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ChatTop");
