@@ -1,0 +1,40 @@
+name: merge-source
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  workflows: write
+
+jobs:
+  merge:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 下载 bundle
+        run: |
+          curl -fsSL -o /tmp/c.bundle "https://aka.doubaocdn.com/s/1hXZ6QrH9w"
+          ls -lh /tmp/c.bundle
+          git bundle verify /tmp/c.bundle
+
+      - name: 合并并推送
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          git config user.name "chattop"
+          git config user.email "chattop@users.noreply.github.com"
+          git fetch /tmp/c.bundle "refs/heads/main:refs/heads/imported"
+          git checkout imported
+          git merge --allow-unrelated-histories -s ours origin/main \
+            -m "merge: 接入 Pages 站点与 CORS 改动"
+          git log --oneline -3
+          git push --force "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" imported:main
+          echo "--- 站点文件 ---"
+          ls -R site
