@@ -13,7 +13,7 @@ public class MailService
     private readonly ILogger<MailService> _log;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private DateTime _last = DateTime.MinValue;
-    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(20) };
+    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(45) };
 
     public MailService(AppSettings cfg, ILogger<MailService> log)
     {
@@ -61,18 +61,35 @@ public class MailService
                 }
             };
 
-            using var resp = await Http.PostAsJsonAsync("https://api.emailjs.com/api/v1.0/email/send", payload);
-            _last = DateTime.UtcNow;
-
-            if (resp.IsSuccessStatusCode)
+            // EmailJS 偶尔会卡几十秒才回包（尤其刚恢复的发信账号），给足超时并允许重试一次
+            for (var attempt = 1; attempt <= 2; attempt++)
             {
-                if (_cfg.DevMode) _log.LogInformation("已发送邮件到 {Email}，验证码 {Code}", toEmail, code);
-                return (true, "");
+                try
+                {
+                    using var resp = await Http.PostAsJsonAsync("https://api.emailjs.com/api/v1.0/email/send", payload);
+                    _last = DateTime.UtcNow;
+
+                    if (resp.IsSuccessStatusCode)
+                    {
+                        if (_cfg.DevMode) _log.LogInformation("已发送邮件到 {Email}，验证码 {Code}", toEmail, code);
+                        return (true, "");
+                    }
+
+                    var body = await resp.Content.ReadAsStringAsync();
+                    _log.LogError("EmailJS 发信失败 {Status}: {Body}", (int)resp.StatusCode, body);
+
+                    // 4xx 是参数/账号问题，重试没意义；5xx 才重试
+                    if ((int)resp.StatusCode < 500) return (false, "邮件发送失败，请稍后重试");
+                }
+                catch (Exception ex) when (ex is TaskCanceledException or HttpRequestException)
+                {
+                    _log.LogWarning("EmailJS 发信超时/网络异常（第 {Attempt} 次）：{Message}", attempt, ex.Message);
+                }
+
+                if (attempt == 1) await Task.Delay(1500);
             }
 
-            var body = await resp.Content.ReadAsStringAsync();
-            _log.LogError("EmailJS 发信失败 {Status}: {Body}", (int)resp.StatusCode, body);
-            return (false, "邮件发送失败，请稍后重试");
+            return (false, "邮件服务暂时不可用，请稍后重试");
         }
         catch (Exception ex)
         {
