@@ -68,7 +68,7 @@ public partial class ChatWindow : Window
     {
         if (e.ClickCount != 2) return;
         e.Handled = true;
-        new ProfileCardWindow(_session.PeerId, _session.Title, _session.Signature, _session.Online, _session.IsGroup)
+        new ProfileCardWindow(_session.PeerId, _session.Title, _session.Signature, _session.Online, _session.IsGroup, _session.Avatar)
         {
             Owner = this
         }.ShowDialog();
