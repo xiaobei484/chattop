@@ -112,6 +112,12 @@ public partial class MainWindow : Window
         var messages = Session.Store.LoadMessages(s.Key);
         if (messages.Count == 0) return;
         var last = messages[^1];
+        if (last.Revoked)
+        {
+            s.LastText = "［已撤回］";
+            s.LastTs = last.Ts;
+            return;
+        }
         var text = !string.IsNullOrWhiteSpace(last.FileId)
             ? "［文件］" + last.FileName
             : string.IsNullOrWhiteSpace(last.Image)
@@ -248,11 +254,56 @@ public partial class MainWindow : Window
             case MsgType.GroupReject:
                 ShowToast($"{m.FromName ?? m.From} 拒绝了群邀请");
                 break;
+            case MsgType.Recall:
+                ApplyRecall(m);
+                break;
+            case MsgType.Read:
+                ApplyReadReceipt(m);
+                break;
             case MsgType.System:
             case MsgType.Error:
                 ShowToast(m.Content ?? "");
                 break;
         }
+    }
+
+    /// <summary>对方撤回了某条消息：改本地记录，开着的窗口同步变成「对方撤回了一条消息」。</summary>
+    private void ApplyRecall(ChatMessage m)
+    {
+        var target = m.TargetMsgId ?? "";
+        var from = (m.From ?? "").Trim().ToLowerInvariant();
+        if (target.Length == 0 || from.Length == 0) return;
+        if (from == Session.UserId) return;   // 自己撤回的那次已经在本地改过了
+
+        var isGroup = !string.IsNullOrWhiteSpace(m.GroupId);
+        var key = isGroup ? LocalStore.ConversationKey(m.GroupId!, true) : LocalStore.ConversationKey(from, false);
+
+        if (!Session.Store.SetRevoked(key, target)) return;
+        if (_chatWindows.TryGetValue(key, out var window)) window.ApplyRecall(target, from);
+        RefreshConversation(key);
+    }
+
+    /// <summary>对方读到了某个时间点：把自己发的消息标成已读，气泡下面出现「已读」。</summary>
+    private void ApplyReadReceipt(ChatMessage m)
+    {
+        var from = (m.From ?? "").Trim().ToLowerInvariant();
+        var readTs = m.ReadTs ?? 0;
+        if (from.Length == 0 || readTs <= 0) return;
+        if (from == Session.UserId) return;
+        if (!string.IsNullOrWhiteSpace(m.GroupId)) return;   // 群里不做已读
+
+        var key = LocalStore.ConversationKey(from, false);
+        if (Session.Store.MarkReadUpTo(key, readTs, Session.UserId) == 0) return;
+        if (_chatWindows.TryGetValue(key, out var window)) window.ApplyRead(readTs);
+    }
+
+    /// <summary>某个会话的记录变了（撤回/删除），把列表里的预览也跟着刷新一下。</summary>
+    public void RefreshConversation(string key)
+    {
+        var session = Sessions.FirstOrDefault(s => s.Key == key);
+        if (session is null) return;
+        RefreshPreview(session);
+        ResortSessions();
     }
 
     private void ApplyOnlineSnapshot(List<string>? online)
