@@ -47,11 +47,8 @@ public class TicketService
         await _store.CreateTicketAsync(ticket);
 
         var (subject, title, message) = Text(purpose, minutes);
-        var actionUrl = purpose == PurposeReset
-            ? $"{_cfg.PublicBaseUrl}/security"
-            : $"{_cfg.PublicBaseUrl}/security";
 
-        var (sent, error) = await _mail.SendAsync(toEmail, subject, title, message, code, minutes, actionUrl);
+        var (sent, error) = await _mail.SendAsync(toEmail, subject, title, message, code, minutes);
         if (!sent)
         {
             ticket.Consumed = true;

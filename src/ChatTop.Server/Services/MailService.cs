@@ -23,7 +23,7 @@ public class MailService
 
     public async Task<(bool Ok, string Message)> SendAsync(
         string toEmail, string subject, string title, string message, string code,
-        int expiryMinutes, string? actionUrl = null)
+        int expiryMinutes)
     {
         if (!_cfg.MailReady)
         {
@@ -55,12 +55,9 @@ public class MailService
                     ["title"] = title,
                     ["message"] = message,
                     ["code"] = code,
-                    // 模板变量双保险：EmailJS 模板里写 {{code_html}} / {{action_text}} 也能显示，
-                    // 照旧版文档建的模板不用改；多发的键对没用到它的模板无副作用。
+                    // {{code_html}}：带样式的验证码块，模板新旧两种写法都能显示
                     ["code_html"] = CodeHtml(code),
-                    ["expiry_minutes"] = expiryMinutes.ToString(),
-                    ["action_url"] = actionUrl ?? "",
-                    ["action_text"] = "打开安全中心"
+                    ["expiry_minutes"] = expiryMinutes.ToString()
                 }
             };
 
