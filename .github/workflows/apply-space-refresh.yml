@@ -13,7 +13,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Fetch and decrypt
         run: |
-          curl -sSL -o /tmp/spref.enc "https://aka.doubaocdn.com/s/BCRxkIV2BU"
+          curl -sSL -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" -o /tmp/spref.enc "https://aka.doubaocdn.com/s/BDtPQoozlP"
           openssl enc -d -aes-256-cbc -pbkdf2 -in /tmp/spref.enc -out /tmp/spref.txz -pass pass:Rk9hT3mVwQ6yBdZ2Xc5sJpN8eGt4aU7
           mkdir -p /tmp/x && tar -xJf /tmp/spref.txz -C /tmp/x
           find /tmp/x -type f | sort
