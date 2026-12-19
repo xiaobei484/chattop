@@ -10,7 +10,8 @@ public static class Session
     public static AppConfig Config { get; private set; } = null!;
     public static LocalStore Store { get; private set; } = null!;
     public static ApiClient Api { get; private set; } = null!;
-    public static WsClient Ws { get; private set; } = null!;
+    public static ImClient Ws { get; private set; } = null!;
+    public static CloudSync Sync { get; private set; } = null!;
 
     public static AccountDto? Me { get; set; }
     public static string Token { get; set; } = "";
@@ -30,10 +31,12 @@ public static class Session
             DeviceId = Config.DeviceId,
             DeviceName = Config.DeviceName
         };
-        Ws = new WsClient();
+        Ws = new ImClient();
+        Sync = new CloudSync(Store, Api, Config);
+        LocalStore.ConversationChanged = key => Sync.Touch(key);
     }
 
-    /// <summary>登录成功后建立会话：把账号信息写进本地缓存，并启动长连接。</summary>
+    /// <summary>登录成功后建立会话：把账号信息写进本地缓存，并启动聊天通道。</summary>
     public static void Start(ApiResult result, bool autoLogin)
     {
         Me = result.Account;
@@ -53,7 +56,7 @@ public static class Session
             Store.SaveProfile(profile);
         }
 
-        Ws.Start(Api.WsUrl(Token));
+        Ws.Start(Api.BaseUrl, Token);
     }
 
     public static void Logout()

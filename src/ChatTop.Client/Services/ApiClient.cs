@@ -5,7 +5,7 @@ using ChatTop.Shared;
 
 namespace ChatTop.Client.Services;
 
-/// <summary>账号、资料、安全相关都走 HTTP；聊天走 WebSocket。</summary>
+/// <summary>账号、资料、安全相关都走 HTTP；聊天走长轮询（见 ImClient）。</summary>
 public class ApiClient
 {
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(25) };
@@ -65,14 +65,6 @@ public class ApiClient
         {
             return ApiResult.Fail($"服务器返回异常：{text[..Math.Min(120, text.Length)]}");
         }
-    }
-
-    public string WsUrl(string token)
-    {
-        var baseWs = BaseUrl.TrimEnd('/')
-            .Replace("https://", "wss://")
-            .Replace("http://", "ws://");
-        return $"{baseWs}/ws?token={Uri.EscapeDataString(token)}";
     }
 
     /// <summary>用 token 换一次账号信息，顺便验证 token 还有效（自动登录用）。</summary>
