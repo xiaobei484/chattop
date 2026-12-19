@@ -1,10 +1,12 @@
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Threading;
 using ChatTop.Client.Models;
 using ChatTop.Client.Services;
+using ChatTop.Shared;
 
 namespace ChatTop.Client.Windows;
 
@@ -12,6 +14,7 @@ public partial class ChatWindow : Window
 {
     private readonly SessionItem _session;
     private readonly ObservableCollection<MessageItem> _messages = new();
+    private long _lastReadSentTs;
 
     public ChatWindow(SessionItem session)
     {
@@ -29,7 +32,9 @@ public partial class ChatWindow : Window
         {
             ScrollToEnd();
             InputBox.Focus();
+            SendReadIfNeeded();
         };
+        Activated += (_, _) => SendReadIfNeeded();
     }
 
     private void LoadHistory()
@@ -45,6 +50,7 @@ public partial class ChatWindow : Window
         From = record.From,
         FromName = string.IsNullOrWhiteSpace(record.FromName) ? record.From : record.FromName,
         Content = record.Content,
+        MsgId = record.MsgId ?? "",
         Image = record.Image ?? "",
         FileId = record.FileId ?? "",
         FileName = record.FileName ?? "",
@@ -52,7 +58,9 @@ public partial class ChatWindow : Window
         FileKey = record.FileKey ?? "",
         Ts = record.Ts,
         IsMine = record.From == Session.UserId,
-        IsAuto = record.IsAuto
+        IsAuto = record.IsAuto,
+        Revoked = record.Revoked,
+        Read = record.Read
     };
 
     public void AppendRecord(MessageRecord record)
@@ -60,6 +68,7 @@ public partial class ChatWindow : Window
         _messages.Add(ToItem(record));
         EmptyHint.Visibility = Visibility.Collapsed;
         ScrollToEnd();
+        if (!record.IsAuto) SendReadIfNeeded();
     }
 
     private void ScrollToEnd() =>
@@ -221,6 +230,114 @@ public partial class ChatWindow : Window
         {
             try { File.Delete(cipherPath); } catch { }
         }
+    }
+
+    // ================= 撤回 / 删除 / 已读 =================
+
+    private void Bubble_RightClick(object sender, MouseButtonEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not MessageItem item) return;
+        e.Handled = true;
+
+        var menu = new ContextMenu { PlacementTarget = (UIElement)sender };
+
+        if (item.IsMine && !item.Revoked && !item.IsAuto && !string.IsNullOrEmpty(item.MsgId) && RecallLeft(item))
+        {
+            var recall = new MenuItem { Header = "撤回" };
+            recall.Click += (_, _) => _ = RecallAsync(item);
+            menu.Items.Add(recall);
+        }
+
+        var delete = new MenuItem { Header = "删除" };
+        delete.Click += (_, _) => DeleteLocal(item);
+        menu.Items.Add(delete);
+
+        menu.IsOpen = true;
+    }
+
+    private static bool RecallLeft(MessageItem item) =>
+        DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - item.Ts <= 120_000;
+
+    private async Task RecallAsync(MessageItem item)
+    {
+        if (!RecallLeft(item)) { Warn("超过 2 分钟，撤不回了"); return; }
+
+        var msg = new ChatMessage
+        {
+            Type = MsgType.Recall,
+            TargetMsgId = item.MsgId,
+            From = Session.UserId,
+            FromName = Session.Nickname,
+            Ts = ChatMessage.Now(),
+            MsgId = ChatMessage.NewId()
+        };
+
+        if (_session.IsGroup)
+        {
+            msg.GroupId = _session.PeerId;
+            msg.ToList = _session.Members.Where(u => u != Session.UserId).Distinct().ToList();
+        }
+        else
+        {
+            msg.To = _session.PeerId;
+        }
+
+        if (!await Session.Ws.SendAsync(msg))
+        {
+            Warn("没连上服务器，撤回没发出去");
+            return;
+        }
+
+        Session.Store.SetRevoked(_session.Key, item.MsgId);
+        item.Revoked = true;
+        Session.Main?.RefreshConversation(_session.Key);
+    }
+
+    private void DeleteLocal(MessageItem item)
+    {
+        Session.Store.DeleteMessage(_session.Key, item.MsgId);
+        _messages.Remove(item);
+        EmptyHint.Visibility = _messages.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        Session.Main?.RefreshConversation(_session.Key);
+    }
+
+    /// <summary>收到对方的撤回帧：只认撤回自己那条，别人的消息别想借这个接口删掉。</summary>
+    public void ApplyRecall(string targetMsgId, string fromUserId)
+    {
+        var item = _messages.FirstOrDefault(m => m.MsgId == targetMsgId);
+        if (item is null) return;
+        if (!string.Equals(item.From, fromUserId, StringComparison.OrdinalIgnoreCase)) return;
+        item.Revoked = true;
+    }
+
+    /// <summary>收到对方的已读回执：把这条时间线之前自己发的都标已读。</summary>
+    public void ApplyRead(long readTs)
+    {
+        foreach (var item in _messages)
+        {
+            if (item.IsMine && !item.Read && item.Ts <= readTs) item.Read = true;
+        }
+    }
+
+    /// <summary>把「我读到这里了」告诉对方。群里不做已读，人多了没意义还费流量。</summary>
+    private void SendReadIfNeeded()
+    {
+        if (_session.IsGroup || _session.PeerId.Length == 0) return;
+
+        var last = _messages.LastOrDefault(m => !m.IsMine && m.Ts > _lastReadSentTs);
+        if (last is null) return;
+
+        _lastReadSentTs = last.Ts;
+        _ = Session.Ws.SendAsync(new ChatMessage
+        {
+            Type = MsgType.Read,
+            To = _session.PeerId,
+            ReadTs = last.Ts,
+            From = Session.UserId,
+            FromName = Session.Nickname,
+            Ts = ChatMessage.Now(),
+            MsgId = ChatMessage.NewId()
+        });
     }
 
     private void Warn(string text) => MessageBox.Show(this, text, "chattop", MessageBoxButton.OK, MessageBoxImage.Information);

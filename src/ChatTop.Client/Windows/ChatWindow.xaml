@@ -12,7 +12,7 @@
                 <TextBlock Text="{Binding NameText}" Visibility="{Binding NameVisibility}"
                            FontSize="10.5" Foreground="{StaticResource SubTextBrush}" Margin="4,0,0,3" />
                 <Border Background="{Binding BubbleBrush}" CornerRadius="8" Padding="11,8" MaxWidth="400"
-                        HorizontalAlignment="{Binding Alignment}">
+                        HorizontalAlignment="{Binding Alignment}" MouseRightButtonUp="Bubble_RightClick">
                     <Border.Effect>
                         <DropShadowEffect BlurRadius="8" ShadowDepth="1" Opacity="0.06" Color="#1E3C64" />
                     </Border.Effect>
@@ -33,8 +33,8 @@
                                 </StackPanel>
                             </StackPanel>
                         </Border>
-                        <TextBlock Text="{Binding Content}" Visibility="{Binding TextVisibility}"
-                                   Foreground="{Binding ForeBrush}"
+                        <TextBlock Text="{Binding BubbleText}" Visibility="{Binding TextVisibility}"
+                                   Foreground="{Binding BubbleForeBrush}"
                                    TextWrapping="Wrap" FontSize="13.5" LineHeight="21" />
                         <TextBlock Text="自动回复" Visibility="{Binding AutoVisibility}" FontSize="9.5"
                                    Foreground="#CFE9FF" HorizontalAlignment="Right" Margin="0,4,0,0" />
@@ -42,6 +42,8 @@
                 </Border>
                 <TextBlock Text="{Binding TimeText}" FontSize="9.5" Foreground="#A7B3BF"
                            Margin="6,3,6,0" HorizontalAlignment="{Binding Alignment}" />
+                <TextBlock Text="已读" Visibility="{Binding ReadVisibility}" FontSize="9.5"
+                           Foreground="#8FB4D6" Margin="6,1,6,0" HorizontalAlignment="Right" />
             </StackPanel>
         </DataTemplate>
     </Window.Resources>
