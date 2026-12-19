@@ -1,7 +1,7 @@
 name: apply-112
 
-# 一次性工作流：GitHub 文本接口不适合推十几个大文件，
-# 所以把改动加密打包传到 CDN，这里下载、解密、解包、提交，然后删掉自己。
+# 一次性工作流：改动文件多且大， GitHub 文本接口不好推，
+# 所以改成加密打包传到 CDN，这里下载、解密、解包、提交，然后删掉自己。
 on:
   push:
     paths:
@@ -16,10 +16,31 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: 下载解密解包
+      - name: 下载
         run: |
           set -e
-          curl -sSL -o /tmp/p.enc "https://aka.doubaocdn.com/s/wax6W15zX9"
+          python3 - <<'PY'
+          import urllib.request, time
+          url = "https://aka.doubaocdn.com/s/wax6W15zX9"
+          last = None
+          for i in range(5):
+              try:
+                  req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"})
+                  data = urllib.request.urlopen(req, timeout=60).read()
+                  open("/tmp/p.enc", "wb").write(data)
+                  print("downloaded", len(data))
+                  break
+              except Exception as e:
+                  last = e
+                  print("retry", i, e)
+                  time.sleep(3)
+          else:
+              raise SystemExit(f"download failed: {last}")
+          PY
+
+      - name: 解密解包
+        run: |
+          set -e
           openssl enc -d -aes-256-cbc -pbkdf2 -pass pass:b3d030ef357605f19ab2732650a40531 -in /tmp/p.enc -out /tmp/p.txz
           tar xJf /tmp/p.txz -C .
           echo '--- 覆盖的文件 ---'
@@ -28,8 +49,8 @@ jobs:
       - name: 提交
         run: |
           set -e
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config user.name "chattop-bot"
+          git config user.email "bot@users.noreply.github.com"
           git add -A ':!.github/workflows/apply-112.yml'
           git commit -m "feat(1.1.2): 离线消息补发、未读/红点/任务栏提醒、托盘常驻、引用转发多选表情、备注资料卡免打扰黑名单"
           git rm .github/workflows/apply-112.yml
