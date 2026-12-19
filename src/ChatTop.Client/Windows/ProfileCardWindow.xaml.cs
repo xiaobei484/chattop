@@ -1,12 +1,13 @@
 using System.Windows;
 using System.Windows.Input;
 using ChatTop.Client.Models;
+using ChatTop.Client.Services;
 
 namespace ChatTop.Client.Windows;
 
 public partial class ProfileCardWindow : Window
 {
-    public ProfileCardWindow(string userId, string displayName, string signature, bool online, bool isGroup)
+    public ProfileCardWindow(string userId, string displayName, string signature, bool online, bool isGroup, string? avatar = null)
     {
         InitializeComponent();
 
@@ -18,6 +19,11 @@ public partial class ProfileCardWindow : Window
 
         Avatar.Background = Avatars.For(isGroup ? "group:" + userId : userId);
         InitialText.Text = string.IsNullOrEmpty(displayName) ? "?" : displayName[..1];
+
+        var photo = AvatarStore.Decode(avatar);
+        AvatarPhotoBrush.ImageSource = photo;
+        AvatarPhoto.Visibility = photo is null ? Visibility.Collapsed : Visibility.Visible;
+        InitialText.Visibility = photo is null ? Visibility.Visible : Visibility.Collapsed;
 
         if (isGroup)
         {

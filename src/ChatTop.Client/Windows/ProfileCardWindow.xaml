@@ -26,10 +26,17 @@
 
             <StackPanel Grid.Row="1" Margin="24,18,24,20">
                 <StackPanel Orientation="Horizontal">
-                    <Border x:Name="Avatar" Width="58" Height="58" CornerRadius="29">
-                        <TextBlock x:Name="InitialText" Foreground="White" FontSize="22"
-                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
-                    </Border>
+                    <Grid Width="58" Height="58">
+                        <Border x:Name="Avatar" CornerRadius="29">
+                            <TextBlock x:Name="InitialText" Foreground="White" FontSize="22"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <Ellipse x:Name="AvatarPhoto" Visibility="Collapsed">
+                            <Ellipse.Fill>
+                                <ImageBrush x:Name="AvatarPhotoBrush" Stretch="UniformToFill" />
+                            </Ellipse.Fill>
+                        </Ellipse>
+                    </Grid>
                     <StackPanel Margin="14,4,0,0" VerticalAlignment="Center">
                         <TextBlock x:Name="NameText" FontSize="16" FontWeight="SemiBold"
                                    Foreground="{StaticResource TextBrush}" />
