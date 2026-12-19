@@ -7,7 +7,7 @@ namespace ChatTop.Client.Services;
 /// <summary>客户端配置：服务器地址、数据目录、设备标识。放在 %LOCALAPPDATA%\ChatTop\config.json。</summary>
 public class AppConfig
 {
-    public string ServerUrl { get; set; } = "http://127.0.0.1:5000";
+    public string ServerUrl { get; set; } = "https://chattop-25ff9.containers.snapdeploy.app";
     public string DataDir { get; set; } = "";
     public string DeviceId { get; set; } = "";
     public string DeviceName { get; set; } = "";

@@ -10,7 +10,7 @@ public class ApiClient
 {
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(25) };
 
-    public string BaseUrl { get; set; } = "http://127.0.0.1:5000";
+    public string BaseUrl { get; set; } = "https://chattop-25ff9.containers.snapdeploy.app";
     public string DeviceId { get; set; } = "";
     public string DeviceName { get; set; } = "";
 

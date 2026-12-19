@@ -84,7 +84,7 @@
                             <TextBox x:Name="ServerBox" Style="{StaticResource InputBox}" />
                         </Border>
                         <TextBlock FontSize="11" Foreground="{StaticResource SubTextBrush}" Margin="2,6,0,0"
-                                   Text="公网填 https://你的服务.onrender.com ，本机排障填 http://127.0.0.1:5000" TextWrapping="Wrap" />
+                                   Text="已内置公网地址，可直接用；本机排障可临时填 http://127.0.0.1:5000" TextWrapping="Wrap" />
                         <Button Content="保存并测试连接" Style="{StaticResource GhostButton}" Margin="0,8,0,0"
                                 Click="SaveServer_Click" />
                     </StackPanel>
