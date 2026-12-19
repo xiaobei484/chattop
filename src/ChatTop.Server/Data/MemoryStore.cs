@@ -80,7 +80,7 @@ public class MemoryStore : IStore
     private static Account Clone(Account a) => new()
     {
         UserId = a.UserId, Nickname = a.Nickname, Email = a.Email, PwdHash = a.PwdHash, Status = a.Status,
-        Signature = a.Signature, AutoReplyEnabled = a.AutoReplyEnabled, AutoReplyText = a.AutoReplyText,
+        Signature = a.Signature, Avatar = a.Avatar, AutoReplyEnabled = a.AutoReplyEnabled, AutoReplyText = a.AutoReplyText,
         RecoveryHashes = new List<string>(a.RecoveryHashes), TokenVersion = a.TokenVersion,
         CreatedAt = a.CreatedAt, LastSeen = a.LastSeen
     };

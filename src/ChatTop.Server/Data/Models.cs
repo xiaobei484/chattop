@@ -10,6 +10,8 @@ public class Account
     /// <summary>pending / active / frozen / deleted</summary>
     public string Status { get; set; } = "pending";
     public string Signature { get; set; } = "";
+    /// <summary>头像：Base64 的 128×128 JPEG/PNG，空表示用昵称首字色块。</summary>
+    public string Avatar { get; set; } = "";
     public bool AutoReplyEnabled { get; set; }
     public string AutoReplyText { get; set; } = "";
     /// <summary>一次性恢复码的哈希（注册时下发，明文只显示一次）。</summary>
@@ -25,6 +27,7 @@ public class Account
         Nickname = Nickname,
         Email = Email,
         Signature = Signature,
+        Avatar = Avatar,
         Status = Status,
         AutoReplyEnabled = AutoReplyEnabled,
         AutoReplyText = AutoReplyText,
