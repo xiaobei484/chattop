@@ -9,13 +9,16 @@ namespace ChatTop.Client.Services;
 
 /// <summary>
 /// 本地存储：一会话一 JSON，通讯录/群/资料各一个文件。
-/// 服务端不存聊天记录，换设备靠导出 ZIP、导入 ZIP。
+/// 服务端不存聊天记录（除非客户端主动加密备份）；换设备可走导出 ZIP。
 /// </summary>
 public class LocalStore
 {
     private static readonly JsonSerializerOptions Pretty = new(ChatJson.Options) { WriteIndented = true };
 
     public string Dir { get; }
+
+    /// <summary>有新消息写进某个会话时触发，云端备份用它做延迟上传。</summary>
+    public static Action<string>? ConversationChanged;
 
     public LocalStore(string dir)
     {
@@ -84,10 +87,40 @@ public class LocalStore
         if (!string.IsNullOrEmpty(record.MsgId) && list.Any(m => m.MsgId == record.MsgId)) return;
         list.Add(record);
         WriteJson(ConversationPath(key), list);
+        ConversationChanged?.Invoke(key);
     }
 
     public void ReplaceMessages(string key, IEnumerable<MessageRecord> messages) =>
         WriteJson(ConversationPath(key), messages.ToList());
+
+    // ---------- 供云端备份读写的原始接口 ----------
+
+    /// <summary>整段会话 JSON 原文；不存在返回 null。</summary>
+    public string? ReadConversationRaw(string key)
+    {
+        var path = ConversationPath(key);
+        return File.Exists(path) ? File.ReadAllText(path) : null;
+    }
+
+    /// <summary>本地会话文件的最后写入时间（毫秒），用作云端版本号。</summary>
+    public long ConversationUpdatedAt(string key)
+    {
+        var path = ConversationPath(key);
+        return File.Exists(path)
+            ? new DateTimeOffset(File.GetLastWriteTimeUtc(path)).ToUnixTimeMilliseconds()
+            : 0;
+    }
+
+    /// <summary>所有会话的 key（不含 _profile / _contacts / _groups）。</summary>
+    public IEnumerable<string> ConversationKeys()
+    {
+        foreach (var file in Directory.GetFiles(Dir, "*.json"))
+        {
+            var name = Path.GetFileNameWithoutExtension(file);
+            if (name.StartsWith("_")) continue;
+            yield return name;
+        }
+    }
 
     public int TotalMessageCount()
     {
