@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>chattop —— 能自己部署的即时聊天软件</title>
+<meta name="description" content="chattop：类经典 QQ 9.0 观感的 Windows 即时聊天软件，WPF 客户端 + ASP.NET Core 服务端，零 NuGet 依赖，可自建服务器。">
+<style>
+:root{--pri:#1E9FFF;--bg:#f5f9ff;--ink:#2b333b;--sub:#66727f;--line:#e3ecf7}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;color:var(--ink);background:var(--bg);line-height:1.75}
+a{color:var(--pri);text-decoration:none}
+.wrap{max-width:1040px;margin:0 auto;padding:0 20px}
+header{position:sticky;top:0;background:rgba(255,255,255,.93);backdrop-filter:blur(8px);border-bottom:1px solid var(--line);z-index:9}
+header .wrap{display:flex;align-items:center;gap:22px;height:60px}
+.logo{font-size:20px;font-weight:700;color:var(--pri);letter-spacing:-.5px}
+header nav{margin-left:auto;display:flex;gap:18px;font-size:14px}
+header nav a{color:var(--sub)}
+header nav a:hover{color:var(--pri)}
+.hero{padding:78px 0 60px;text-align:center;background:linear-gradient(160deg,#e8f3ff,#f9fcff 65%)}
+.hero h1{font-size:44px;margin:0 0 14px;letter-spacing:-1px}
+.hero p{color:var(--sub);font-size:17px;margin:0 auto 30px;max-width:640px}
+.btns{display:flex;gap:14px;justify-content:center;flex-wrap:wrap}
+.btn{display:inline-block;padding:12px 26px;border-radius:10px;font-size:15px;font-weight:600;transition:.15s}
+.btn.pri{background:var(--pri);color:#fff;box-shadow:0 8px 20px rgba(30,159,255,.28)}
+.btn.pri:hover{background:#0d88e0}
+.btn.gho{background:#fff;color:var(--pri);border:1px solid var(--line)}
+.btn.gho:hover{border-color:var(--pri)}
+section{padding:56px 0}
+h2{font-size:24px;margin:0 0 8px}
+.lead{color:var(--sub);margin:0 0 26px}
+.cards{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(250px,1fr))}
+.card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:22px}
+.card h3{margin:0 0 8px;font-size:16px}
+.card p{margin:0;color:var(--sub);font-size:14px}
+.tag{display:inline-block;font-size:12px;color:var(--pri);background:#e9f4ff;border-radius:999px;padding:2px 10px;margin-bottom:10px}
+ol.steps{list-style:none;padding:0;margin:0}
+ol.steps li{background:#fff;border:1px solid var(--line);border-radius:12px;padding:18px 18px 18px 54px;position:relative;margin-bottom:12px;font-size:14px}
+ol.steps li b{display:block;font-size:15px;margin-bottom:2px}
+ol.steps li:before{position:absolute;left:16px;top:17px;width:24px;height:24px;border-radius:8px;background:var(--pri);color:#fff;text-align:center;line-height:24px;font-size:13px;font-weight:700}
+ol.steps li:nth-child(1):before{content:"1"}
+ol.steps li:nth-child(2):before{content:"2"}
+ol.steps li:nth-child(3):before{content:"3"}
+code{background:#eef4fb;border-radius:5px;padding:1px 6px;font-size:13px}
+.note{border-left:3px solid var(--pri);background:#fff;padding:14px 18px;border-radius:0 10px 10px 0;color:var(--sub);font-size:14px}
+.split{display:grid;gap:20px;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));align-items:start}
+footer{border-top:1px solid var(--line);padding:26px 0;color:var(--sub);font-size:13px;text-align:center;background:#fff}
+</style>
+</head>
+<body>
+
+<header><div class="wrap">
+  <div class="logo">chattop</div>
+  <nav>
+    <a href="#download">下载</a>
+    <a href="#features">功能</a>
+    <a href="#deploy">自建服务端</a>
+    <a href="security.html">安全中心</a>
+    <a href="https://github.com/xiaobei484/chattop">GitHub</a>
+  </nav>
+</div></header>
+
+<div class="hero"><div class="wrap">
+  <h1>chattop</h1>
+  <p>类经典 QQ 9.0 观感的 Windows 聊天软件。WPF 客户端 + ASP.NET Core 服务端，零 NuGet 依赖；服务器可以自己搭，账号和聊天记录落在你自己手里。</p>
+  <div class="btns">
+    <a class="btn pri" href="https://github.com/xiaobei484/chattop/releases/latest">下载 Windows 版</a>
+    <a class="btn gho" href="security.html">打开安全中心</a>
+  </div>
+</div></div>
+
+<section id="download"><div class="wrap">
+  <h2>下载</h2>
+  <p class="lead">都在 Release 页，按需要挑一个。</p>
+  <div class="cards">
+    <div class="card">
+      <span class="tag">推荐</span>
+      <h3>chattop-1.0.0-setup.exe</h3>
+      <p>安装包。带安装向导，建开始菜单和桌面快捷方式，在「添加或删除程序」里能正常卸载。</p>
+    </div>
+    <div class="card">
+      <span class="tag">免安装</span>
+      <h3>chattop-1.0.0-win64.exe</h3>
+      <p>绿色版，双击就跑。自带运行时，不用装 .NET；删掉文件就等于卸载。</p>
+    </div>
+    <div class="card">
+      <span class="tag">小体积</span>
+      <h3>chattop-1.0.0-win64-framework.exe</h3>
+      <p>要求本机已装 .NET 8 桌面运行时，文件只有几 MB。</p>
+    </div>
+  </div>
+  <p class="note" style="margin-top:18px">只支持 Windows 10 / 11（x64）。首次运行如果跳出「Windows 已保护你的电脑」，点「更多信息 → 仍要运行」——程序没买代码签名证书。</p>
+</div></section>
+
+<section id="features" style="background:#fff;border-top:1px solid var(--line);border-bottom:1px solid var(--line)"><div class="wrap">
+  <h2>能做什么</h2>
+  <p class="lead">不是玩具：注册、二验、群聊、冻结解冻这些都在。</p>
+  <div class="cards">
+    <div class="card"><h3>账号与二次验证</h3><p>邮箱验证码激活；换设备登录要再验一次，密码泄露也进不去。</p></div>
+    <div class="card"><h3>私聊 / 群聊 / 好友</h3><p>WebSocket 长连接，好友申请、群成员、在线状态、签名、离线自动回复。</p></div>
+    <div class="card"><h3>紧急冻结</h3><p>怀疑被盗号时不用登录就能一键冻结，之后必须走邮箱验证码 + 恢复码双因子解冻。</p></div>
+    <div class="card"><h3>安全事件</h3><p>登录、改密、踢线、冻结都记一条，登录后在安全中心能看到时间与 IP。</p></div>
+    <div class="card"><h3>本地存储与导出</h3><p>一个会话一个 JSON 文件，支持整包 ZIP 导出导入，换电脑不丢聊天记录。</p></div>
+    <div class="card"><h3>零 NuGet 依赖</h3><p>服务端只用 BCL，镜像小、构建快，出问题也容易查。</p></div>
+  </div>
+</div></section>
+
+<section id="deploy"><div class="wrap">
+  <h2>自己搭一个服务端</h2>
+  <p class="lead">客户端需要一个能连的地址，仓库里带了 Dockerfile 和 render.yaml。</p>
+  <div class="split">
+    <ol class="steps">
+      <li><b>Render 建 Web Service</b>连仓库，自动识别 <code>render.yaml</code> / <code>Dockerfile</code>。</li>
+      <li><b>Supabase</b>免费 Postgres，把 <code>deploy/supabase_schema.sql</code> 整段执行，拿 URL 和 service_role key。</li>
+      <li><b>EmailJS</b>接自己的发信邮箱，四个凭据填进 Render 的环境变量。</li>
+    </ol>
+    <div class="card">
+      <h3>客户端里填什么</h3>
+      <p>服务端地址填 <code>https://你的域名</code>，长连接会自己换成 <code>wss://</code>。本页面右下角的安全中心，也是拿这个地址去调接口。</p>
+      <p style="margin-top:12px">环境变量：<code>SUPABASE_URL</code>、<code>SUPABASE_SERVICE_KEY</code>、<code>CHATTOP_SECRET</code>、<code>EMAILJS_SERVICE_ID</code>、<code>EMAILJS_TEMPLATE_ID</code>、<code>EMAILJS_PUBLIC_KEY</code>、<code>EMAILJS_PRIVATE_KEY</code>。</p>
+    </div>
+  </div>
+  <p class="note" style="margin-top:18px">不想买服务器也行：本机 <code>dotnet run</code> 起来当调试服，但不配 Supabase 时数据在内存里，重启就没了。</p>
+</div></section>
+
+<section style="background:#fff;border-top:1px solid var(--line)"><div class="wrap">
+  <h2>账号被冻结了？</h2>
+  <p class="lead">安全中心不用登录客户端，浏览器就能办。</p>
+  <div class="cards">
+    <div class="card"><h3>紧急冻结</h3><p>只填账号和原因，立即踢掉所有在线设备并禁止登录。</p></div>
+    <div class="card"><h3>解冻</h3><p>邮箱验证码 + 注册时保存的其中一枚恢复码，解冻时必须换新密码。</p></div>
+    <div class="card"><h3>我的账号</h3><p>看登录设备、安全事件，改密码、踢全端、注销账号、换绑邮箱。</p></div>
+  </div>
+  <div class="btns" style="margin-top:26px;justify-content:flex-start"><a class="btn pri" href="security.html">进入安全中心</a></div>
+</div></section>
+
+<footer>chattop 1.0.0 · <a href="https://github.com/xiaobei484/chattop">源码</a> · <a href="https://github.com/xiaobei484/chattop/releases">Release</a> · 本站是纯静态页，不收集任何数据</footer>
+
+</body>
+</html>
