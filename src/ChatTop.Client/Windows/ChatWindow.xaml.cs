@@ -55,10 +55,13 @@ public partial class ChatWindow : Window
         EmptyHint.Visibility = _messages.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    private static MessageItem ToItem(MessageRecord record) => new()
+    private MessageItem ToItem(MessageRecord record) => new()
     {
         From = record.From,
-        FromName = string.IsNullOrWhiteSpace(record.FromName) ? record.From : record.FromName,
+        FromName = string.IsNullOrWhiteSpace(record.FromName)
+            ? (Session.Main?.DisplayNameOf(record.From) ?? record.From)
+            : record.FromName,
+        ShowName = _session.IsGroup,
         Content = record.Content,
         MsgId = record.MsgId ?? "",
         Image = record.Image ?? "",
@@ -505,15 +508,17 @@ public partial class ChatWindow : Window
         };
 
         var list = new ListBox { Margin = new Thickness(12), BorderThickness = new Thickness(0) };
-        foreach (var u in members) list.Items.Add(u);
+        // 列表里显示昵称，真正插进输入框的是 userId
+        var rows = members.Select(u => new KeyValuePair<string, string>(u, Session.Main?.DisplayNameOf(u) ?? u)).ToList();
+        foreach (var row in rows) list.Items.Add(row.Value);
         list.SelectedIndex = 0;
         window.Content = list;
 
-        list.MouseDoubleClick += (_, _) => InsertMention(list.SelectedItem as string);
+        list.MouseDoubleClick += (_, _) => { if (list.SelectedIndex >= 0) InsertMention(rows[list.SelectedIndex].Key); };
         list.KeyDown += (_, ev) =>
         {
             if (ev.Key != Key.Enter) return;
-            InsertMention(list.SelectedItem as string);
+            if (list.SelectedIndex >= 0) InsertMention(rows[list.SelectedIndex].Key);
         };
 
         window.ShowDialog();

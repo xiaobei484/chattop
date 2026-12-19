@@ -332,7 +332,14 @@ public class MessageItem : Notify
         _ => $"{FileSize} B"
     };
 
-    public Visibility NameVisibility => IsMine || string.IsNullOrWhiteSpace(FromName) ? Visibility.Collapsed : Visibility.Visible;
+    /// <summary>群聊里才在气泡上方显示发言人；单聊标题栏已经有名字，不再重复。</summary>
+    public bool ShowName { get; set; }
+
+    /// <summary>气泡上方那行发言人昵称。XAML 绑的就是它，缺了名字就永远空白。</summary>
+    public string NameText => FromName;
+
+    public Visibility NameVisibility =>
+        ShowName && !IsMine && !string.IsNullOrWhiteSpace(FromName) ? Visibility.Visible : Visibility.Collapsed;
     public HorizontalAlignment Alignment => IsMine ? HorizontalAlignment.Right : HorizontalAlignment.Left;
     public Brush BubbleBrush => IsMine ? new SolidColorBrush(Color.FromRgb(0x1E, 0x9F, 0xFF)) : Brushes.White;
     public Brush ForeBrush => IsMine ? Brushes.White : new SolidColorBrush(Color.FromRgb(0x2B, 0x33, 0x3B));

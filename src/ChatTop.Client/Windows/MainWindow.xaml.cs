@@ -600,10 +600,11 @@ public partial class MainWindow : Window
 
         var key = LocalStore.ConversationKey(groupId, true);
         var ts = m.Ts > 0 ? m.Ts : ChatMessage.Now();
+        Session.Store.RememberPeerName(m.From ?? "", m.FromName);
         var message = new MessageRecord
         {
             From = m.From ?? "",
-            FromName = m.FromName ?? m.From ?? "",
+            FromName = string.IsNullOrWhiteSpace(m.FromName) ? Session.Store.PeerName(m.From ?? "") : m.FromName,
             Content = m.Content ?? "",
             Image = m.Image ?? "",
             FileId = m.FileId ?? "",
@@ -623,7 +624,7 @@ public partial class MainWindow : Window
         TouchSession(key, group.Name, true, groupId, groupPreview, ts);
 
         if (_chatWindows.TryGetValue(key, out var window)) window.AppendRecord(message);
-        BumpUnread(key, $"{message.FromName}（{group.Name}）", groupPreview);
+        BumpUnread(key, $"{DisplayNameOf(message.From)}（{group.Name}）", groupPreview);
     }
 
     private ContactItem EnsureContact(string userId, string nickname)
@@ -845,11 +846,13 @@ public partial class MainWindow : Window
 
     // ================= 转发 =================
 
-    /// <summary>账号 → 显示名（备注优先），@ 和成员列表都用它。</summary>
+    /// <summary>账号 → 显示名（备注优先，其次记过的昵称），@ 和成员列表都用它。</summary>
     public string DisplayNameOf(string userId)
     {
         var contact = Contacts.FirstOrDefault(c => string.Equals(c.UserId, userId, StringComparison.OrdinalIgnoreCase));
-        return contact?.DisplayName ?? userId;
+        if (contact is not null) return contact.DisplayName;
+        var cached = Session.Store.PeerName(userId);
+        return string.IsNullOrWhiteSpace(cached) ? userId : cached;
     }
 
     /// <summary>转发面板的候选会话：除了当前这个，别的单聊和群都能选。</summary>

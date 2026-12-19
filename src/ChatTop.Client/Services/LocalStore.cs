@@ -30,6 +30,32 @@ public class LocalStore
     public string ContactsPath => Path.Combine(Dir, "_contacts.json");
     public string GroupsPath => Path.Combine(Dir, "_groups.json");
 
+    /// <summary>见过面的账号 → 昵称。群成员大多不是好友，靠它把 userId 换成真名。</summary>
+    public string PeersPath => Path.Combine(Dir, "_peers.json");
+
+    private Dictionary<string, string>? _peers;
+
+    private Dictionary<string, string> Peers =>
+        _peers ??= ReadJson<Dictionary<string, string>>(PeersPath) ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>这个账号记过的昵称，没有就空串。</summary>
+    public string PeerName(string userId)
+    {
+        if (string.IsNullOrWhiteSpace(userId)) return "";
+        return Peers.TryGetValue(userId.Trim().ToLowerInvariant(), out var name) ? name : "";
+    }
+
+    /// <summary>收到带昵称的消息就记一下；和上次一样就不写盘。</summary>
+    public void RememberPeerName(string userId, string? nickname)
+    {
+        var id = (userId ?? "").Trim().ToLowerInvariant();
+        var name = (nickname ?? "").Trim();
+        if (id.Length == 0 || name.Length == 0) return;
+        if (Peers.TryGetValue(id, out var old) && old == name) return;
+        Peers[id] = name;
+        try { WriteJson(PeersPath, Peers); } catch { /* 记不住名字不影响聊天 */ }
+    }
+
     public static string ConversationKey(string userId, bool isGroup) => (isGroup ? "g_" : "u_") + userId;
 
     /// <summary>账号名转成能当文件夹名的形式（小写，只留字母数字和 _ -）。</summary>
