@@ -177,6 +177,10 @@ public class MessageItem
     public string FromName { get; set; } = "";
     public string Content { get; set; } = "";
     public string Image { get; set; } = "";
+    public string FileId { get; set; } = "";
+    public string FileName { get; set; } = "";
+    public long FileSize { get; set; }
+    public string FileKey { get; set; } = "";
     public long Ts { get; set; }
     public bool IsMine { get; set; }
     public bool IsAuto { get; set; }
@@ -203,6 +207,18 @@ public class MessageItem
     public Visibility TextVisibility =>
         string.IsNullOrWhiteSpace(Content) ? Visibility.Collapsed : Visibility.Visible;
 
+    /// <summary>文件卡片：有 FileId 就显示，标题是文件名，副标题是大小。</summary>
+    public Visibility FileVisibility =>
+        string.IsNullOrWhiteSpace(FileId) ? Visibility.Collapsed : Visibility.Visible;
+
+    public string FileSizeText => FileSize switch
+    {
+        >= 1024L * 1024 * 1024 => $"{FileSize / 1024.0 / 1024.0 / 1024.0:0.##} GB",
+        >= 1024L * 1024 => $"{FileSize / 1024.0 / 1024.0:0.#} MB",
+        >= 1024 => $"{FileSize / 1024.0:0.#} KB",
+        _ => $"{FileSize} B"
+    };
+
     public Visibility NameVisibility => IsMine || string.IsNullOrWhiteSpace(FromName) ? Visibility.Collapsed : Visibility.Visible;
     public HorizontalAlignment Alignment => IsMine ? HorizontalAlignment.Right : HorizontalAlignment.Left;
     public Brush BubbleBrush => IsMine ? new SolidColorBrush(Color.FromRgb(0x1E, 0x9F, 0xFF)) : Brushes.White;
@@ -219,6 +235,12 @@ public class MessageRecord
     public string Content { get; set; } = "";
     /// <summary>图片消息的 Base64（无前缀）；普通文本消息为空。</summary>
     public string Image { get; set; } = "";
+    /// <summary>文件消息：云端路径（user_id/fXXXX.bin）；图片/文本消息为空。</summary>
+    public string FileId { get; set; } = "";
+    public string FileName { get; set; } = "";
+    public long FileSize { get; set; }
+    /// <summary>加密密钥串，跟消息一起存在本地，事后还能重下解密（本地历史本来就是明文）。</summary>
+    public string FileKey { get; set; } = "";
     public long Ts { get; set; }
     public string Type { get; set; } = "chat";
     public string MsgId { get; set; } = "";
