@@ -1,0 +1,25 @@
+name: probe2
+
+on:
+  push:
+    paths:
+      - '.github/workflows/probe2.yml'
+  workflow_dispatch:
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: 测试
+        run: |
+          date -u > probe2.txt
+          curl -sS -o /dev/null -w "cdn:%{http_code}\n" --max-time 30 "https://aka.doubaocdn.com/s/tj9q6AFL8q" >> probe2.txt || true
+          cat probe2.txt
+          git config user.name "bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add probe2.txt
+          git commit -m "ci: probe2"
+          git push
