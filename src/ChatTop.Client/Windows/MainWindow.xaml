@@ -33,8 +33,14 @@
                 <Grid Width="38" Height="38" HorizontalAlignment="Left">
                     <Border CornerRadius="19" Background="{Binding AvatarBrush}">
                         <TextBlock Text="{Binding Initial}" Foreground="White" FontSize="15"
+                                   Visibility="{Binding InitialVisibility}"
                                    HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
+                    <Ellipse Visibility="{Binding AvatarVisibility}">
+                        <Ellipse.Fill>
+                            <ImageBrush ImageSource="{Binding AvatarImage}" Stretch="UniformToFill" />
+                        </Ellipse.Fill>
+                    </Ellipse>
                     <Ellipse Width="11" Height="11" Fill="{StaticResource OnlineBrush}" Stroke="White"
                              StrokeThickness="2" HorizontalAlignment="Right" VerticalAlignment="Bottom"
                              Visibility="{Binding OnlineVisibility}" />
@@ -59,8 +65,14 @@
                 <Grid Width="36" Height="36" HorizontalAlignment="Left">
                     <Border CornerRadius="18" Background="{Binding AvatarBrush}">
                         <TextBlock Text="{Binding Initial}" Foreground="White" FontSize="14"
+                                   Visibility="{Binding InitialVisibility}"
                                    HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
+                    <Ellipse Visibility="{Binding AvatarVisibility}">
+                        <Ellipse.Fill>
+                            <ImageBrush ImageSource="{Binding AvatarImage}" Stretch="UniformToFill" />
+                        </Ellipse.Fill>
+                    </Ellipse>
                     <Ellipse Width="10" Height="10" Fill="{StaticResource OnlineBrush}" Stroke="White"
                              StrokeThickness="2" HorizontalAlignment="Right" VerticalAlignment="Bottom"
                              Visibility="{Binding OnlineVisibility}" />
@@ -111,10 +123,17 @@
             <!-- 顶栏 -->
             <Grid Grid.Row="0" Background="Transparent" MouseLeftButtonDown="TitleBar_MouseDown">
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="18,0,0,0">
-                    <Border Width="30" Height="30" CornerRadius="15" Background="{StaticResource PrimaryBrush}">
-                        <TextBlock x:Name="AvatarText" Text="C" Foreground="White" FontSize="13"
-                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
-                    </Border>
+                    <Grid Width="30" Height="30">
+                        <Border CornerRadius="15" Background="{StaticResource PrimaryBrush}">
+                            <TextBlock x:Name="AvatarText" Text="C" Foreground="White" FontSize="13"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <Ellipse x:Name="SelfAvatarEllipse" Visibility="Collapsed">
+                            <Ellipse.Fill>
+                                <ImageBrush x:Name="SelfAvatarBrush" Stretch="UniformToFill" />
+                            </Ellipse.Fill>
+                        </Ellipse>
+                    </Grid>
                     <StackPanel Margin="9,0,0,0" VerticalAlignment="Center">
                         <TextBlock x:Name="NickText" Text="chattop" FontSize="13" FontWeight="SemiBold"
                                    Foreground="{StaticResource TextBrush}" />
