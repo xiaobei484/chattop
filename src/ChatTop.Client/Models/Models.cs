@@ -3,6 +3,7 @@ using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Media;
+using ChatTop.Client.Services;
 
 namespace ChatTop.Client.Models;
 
@@ -69,6 +70,24 @@ public class SessionItem : Notify
     private string _signature = "";
     public string Signature { get => _signature; set => Set(ref _signature, value); }
 
+    private string _avatar = "";
+    /// <summary>头像 Base64；空表示没有自定义头像，退回首字色块。</summary>
+    public string Avatar
+    {
+        get => _avatar;
+        set
+        {
+            Set(ref _avatar, value);
+            Raise(nameof(AvatarImage));
+            Raise(nameof(AvatarVisibility));
+            Raise(nameof(InitialVisibility));
+        }
+    }
+
+    public ImageSource? AvatarImage => AvatarStore.Decode(_avatar);
+    public Visibility AvatarVisibility => string.IsNullOrEmpty(_avatar) ? Visibility.Collapsed : Visibility.Visible;
+    public Visibility InitialVisibility => string.IsNullOrEmpty(_avatar) ? Visibility.Visible : Visibility.Collapsed;
+
     public string Initial => string.IsNullOrEmpty(Title) ? "?" : Title[..1];
     public Brush AvatarBrush => Avatars.For(IsGroup ? "group:" + PeerId : PeerId);
     public Visibility OnlineVisibility => !IsGroup && Online ? Visibility.Visible : Visibility.Collapsed;
@@ -108,6 +127,23 @@ public class ContactItem : Notify
         get => _online;
         set { Set(ref _online, value); Raise(nameof(OnlineVisibility)); Raise(nameof(SubText)); }
     }
+
+    private string _avatar = "";
+    public string Avatar
+    {
+        get => _avatar;
+        set
+        {
+            Set(ref _avatar, value);
+            Raise(nameof(AvatarImage));
+            Raise(nameof(AvatarVisibility));
+            Raise(nameof(InitialVisibility));
+        }
+    }
+
+    public ImageSource? AvatarImage => AvatarStore.Decode(_avatar);
+    public Visibility AvatarVisibility => string.IsNullOrEmpty(_avatar) ? Visibility.Collapsed : Visibility.Visible;
+    public Visibility InitialVisibility => string.IsNullOrEmpty(_avatar) ? Visibility.Visible : Visibility.Collapsed;
 
     public string DisplayName => string.IsNullOrWhiteSpace(Remark) ? (string.IsNullOrWhiteSpace(Nickname) ? UserId : Nickname) : Remark;
     public string SubText => !string.IsNullOrWhiteSpace(Signature) ? Signature : (Online ? "在线" : "离线");
@@ -175,6 +211,8 @@ public class ContactRecord
     public string Remark { get; set; } = "";
     public string Nickname { get; set; } = "";
     public string Signature { get; set; } = "";
+    /// <summary>对方头像 Base64（从资料接口缓存下来，避免每次列表都请求）。</summary>
+    public string Avatar { get; set; } = "";
 }
 
 public class GroupRecord
