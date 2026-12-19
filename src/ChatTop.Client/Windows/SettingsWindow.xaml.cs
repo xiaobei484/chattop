@@ -23,6 +23,49 @@ public partial class SettingsWindow : Window
         AutoReplyCheck.IsChecked = me?.AutoReplyEnabled ?? false;
         AutoReplyBox.Text = me?.AutoReplyText ?? "";
         DirText.Text = "数据目录：" + Session.Store.Dir;
+
+        CloudSyncCheck.IsChecked = Session.Sync.Enabled;
+        UpdateCloudStatus();
+    }
+
+    private void UpdateCloudStatus(string? extra = null)
+    {
+        var sync = Session.Sync;
+        var parts = new List<string>();
+        if (!sync.Enabled) parts.Add("已关闭，聊天记录只保存在本机");
+        else if (!sync.HasKey) parts.Add("需要重新登录一次（输入密码）才能生成备份密钥");
+        else
+        {
+            parts.Add(sync.LastStatus);
+            if (sync.LastSyncAt > 0)
+                parts.Add("最近 " + DateTimeOffset.FromUnixTimeMilliseconds(sync.LastSyncAt).ToLocalTime().ToString("HH:mm"));
+        }
+        if (!string.IsNullOrWhiteSpace(extra)) parts.Insert(0, extra);
+        CloudStatusText.Text = string.Join("　·　", parts);
+    }
+
+    private void CloudSync_Changed(object sender, RoutedEventArgs e)
+    {
+        var enabled = CloudSyncCheck.IsChecked == true;
+        Session.Sync.SetEnabled(enabled);
+        UpdateCloudStatus();
+
+        if (enabled && Session.Sync.HasKey && Session.Sync.LastSyncAt == 0)
+            _ = Session.Sync.PushAllAsync();
+    }
+
+    private async void CloudPush_Click(object sender, RoutedEventArgs e)
+    {
+        CloudStatusText.Text = "正在备份…";
+        var (count, message) = await Session.Sync.PushAllAsync();
+        UpdateCloudStatus(message);
+    }
+
+    private async void CloudRestore_Click(object sender, RoutedEventArgs e)
+    {
+        CloudStatusText.Text = "正在从云端读取…";
+        var (restored, skipped, message) = await Session.Sync.RestoreAsync();
+        UpdateCloudStatus(message);
     }
 
     private static string StatusName(string? status) => status switch
