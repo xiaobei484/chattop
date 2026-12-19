@@ -156,6 +156,13 @@ public class SignatureRequest
     public string Signature { get; set; } = "";
 }
 
+public class AvatarRequest
+{
+    public string Token { get; set; } = "";
+    /// <summary>Base64 图片数据（不带 data: 前缀也兼容），空字符串表示清除头像。</summary>
+    public string Avatar { get; set; } = "";
+}
+
 public class NicknameRequest
 {
     public string Token { get; set; } = "";
@@ -226,6 +233,8 @@ public class AccountDto
     public string Nickname { get; set; } = "";
     public string Email { get; set; } = "";
     public string Signature { get; set; } = "";
+    /// <summary>头像 Base64；空表示没有头像，界面用昵称首字色块。</summary>
+    public string Avatar { get; set; } = "";
     public string Status { get; set; } = "active";
     public bool AutoReplyEnabled { get; set; }
     public string AutoReplyText { get; set; } = "";
