@@ -27,7 +27,7 @@ builder.Services.AddSingleton<TicketService>();
 builder.Services.AddSingleton<ChatHub>();
 builder.Services.AddSingleton<WsEndpoint>();
 
-// 安全中心可以挂 GitHub Pages（纯静态页），跳域调这里的接口。
+// 安全中心可以挂 GitHub Pages（纯静态页），跨域调这里的接口。
 // 账号接口本身就靠邮箱验证码 / secToken 鉴权，所以放开来源只影响"谁能发请求"，
 // 拿不到验证码与 token 依然办不成事；限流在服务端，不依赖来源白名单。
 builder.Services.AddCors(o => o.AddDefaultPolicy(p => p
@@ -59,6 +59,7 @@ app.UseCors();
 
 app.MapApi();
 app.MapSyncApi();
+app.MapAccountApi();
 
 var ws = app.Services.GetRequiredService<WsEndpoint>();
 app.Map("/ws", (HttpContext ctx) => ws.HandleAsync(ctx));
