@@ -5,15 +5,58 @@ using ChatTop.Shared;
 namespace ChatTop.Server.Web;
 
 /// <summary>
-/// 账号资料类接口。目前只有改昵称，单独成文件，避免 Api.cs 继续膨胀。
-/// 昵称不要求唯一（账号 UserId 才是唯一标识），所以只做长度和频率限制。
+/// 账号资料类接口：改头像、改昵称。
+/// 单独成文件，避免 Api.cs 继续膨胀。昵称不要求唯一（账号 UserId 才是唯一标识）。
 /// </summary>
 public static class AccountApi
 {
+    /// <summary>头像上限：24KB 二进制。客户端会先裁成 128×128 的 JPEG，正常只有 5~10KB。</summary>
+    private const int MaxAvatarBytes = 24 * 1024;
+
     public static void MapAccountApi(this WebApplication app)
     {
         var store = app.Services.GetRequiredService<IStore>();
         var tokens = app.Services.GetRequiredService<TokenService>();
+
+        app.MapPost("/api/account/avatar", async (AvatarRequest req, HttpContext ctx) =>
+        {
+            var account = await Require(store, tokens, req.Token);
+            if (account is null) return Fail("登录状态已失效，请重新登录");
+
+            var data = (req.Avatar ?? "").Trim();
+
+            // 空字符串 = 清除头像，回到首字色块
+            if (data.Length == 0)
+            {
+                account.Avatar = "";
+                await store.UpdateAccountAsync(account);
+                return Ok(new ApiResult { Ok = true, Message = "已恢复默认头像", Account = account.ToDto() });
+            }
+
+            // 允许带 data:image/xxx;base64, 前缀，统一剥掉
+            if (data.StartsWith("data:image/", StringComparison.OrdinalIgnoreCase))
+            {
+                var comma = data.IndexOf(',');
+                if (comma < 0) return Fail("图片数据不正确");
+                data = data[(comma + 1)..];
+            }
+
+            byte[] bytes;
+            try { bytes = Convert.FromBase64String(data); }
+            catch { return Fail("图片数据不正确"); }
+
+            if (bytes.Length > MaxAvatarBytes) return Fail("头像不能超过 24KB，请换一张小一点的图片");
+            if (!IsImage(bytes)) return Fail("只支持 JPG / PNG 图片");
+
+            if (!RateLimit.Allow("avatar:" + account.UserId, 10, TimeSpan.FromMinutes(10)))
+                return Fail("换头像太频繁了，10 分钟后再试");
+
+            account.Avatar = Convert.ToBase64String(bytes);
+            await store.UpdateAccountAsync(account);
+            await AddEvent(store, account.UserId, "修改头像", $"新头像 {bytes.Length / 1024.0:0.0} KB，IP {Ip(ctx)}");
+
+            return Ok(new ApiResult { Ok = true, Message = "头像已更新", Account = account.ToDto() });
+        });
 
         app.MapPost("/api/account/nickname", async (NicknameRequest req, HttpContext ctx) =>
         {
@@ -45,6 +88,12 @@ public static class AccountApi
     private static IResult Fail(string msg) => Results.Json(ApiResult.Fail(msg), ChatJson.Options);
 
     private static string Ip(HttpContext ctx) => ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+
+    /// <summary>只放行真正的 JPEG / PNG（按文件头判断，不信扩展名）。</summary>
+    private static bool IsImage(byte[] b) =>
+        b.Length > 8 &&
+        ((b[0] == 0xFF && b[1] == 0xD8 && b[2] == 0xFF) ||
+         (b[0] == 0x89 && b[1] == 0x50 && b[2] == 0x4E && b[3] == 0x47));
 
     private static async Task<Account?> Require(IStore store, TokenService tokens, string? token)
     {
