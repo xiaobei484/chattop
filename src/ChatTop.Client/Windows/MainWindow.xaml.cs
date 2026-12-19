@@ -112,9 +112,11 @@ public partial class MainWindow : Window
         var messages = Session.Store.LoadMessages(s.Key);
         if (messages.Count == 0) return;
         var last = messages[^1];
-        var text = string.IsNullOrWhiteSpace(last.Image)
-            ? last.Content
-            : "［图片］" + (string.IsNullOrWhiteSpace(last.Content) ? "" : " " + last.Content);
+        var text = !string.IsNullOrWhiteSpace(last.FileId)
+            ? "［文件］" + last.FileName
+            : string.IsNullOrWhiteSpace(last.Image)
+                ? last.Content
+                : "［图片］" + (string.IsNullOrWhiteSpace(last.Content) ? "" : " " + last.Content);
         s.LastText = last.IsAuto ? "[自动回复] " + text : text;
         s.LastTs = last.Ts;
     }
@@ -185,7 +187,7 @@ public partial class MainWindow : Window
         if (index > 0) Sessions.Move(index, 0);
     }
 
-    // ================= 长轮询 =================
+    // ================= WebSocket =================
 
     private void OnWsMessage(ChatMessage msg) =>
         Dispatcher.BeginInvoke(new Action(() => HandleMessage(msg)));
@@ -217,6 +219,10 @@ public partial class MainWindow : Window
                 break;
             case MsgType.Chat:
                 ReceiveChat(m);
+                break;
+            case MsgType.File:
+                if (string.IsNullOrWhiteSpace(m.GroupId)) ReceiveChat(m);
+                else ReceiveGroup(m);
                 break;
             case MsgType.AutoReply:
                 ReceiveChat(m, true);
@@ -284,14 +290,19 @@ public partial class MainWindow : Window
             FromName = m.FromName ?? contact.DisplayName,
             Content = m.Content ?? "",
             Image = m.Image ?? "",
+            FileId = m.FileId ?? "",
+            FileName = m.FileName ?? "",
+            FileSize = m.FileSize ?? 0,
+            FileKey = m.FileKey ?? "",
             Ts = ts,
-            Type = isAuto ? MsgType.AutoReply : MsgType.Chat,
+            Type = isAuto ? MsgType.AutoReply : (string.IsNullOrWhiteSpace(m.FileId) ? MsgType.Chat : MsgType.File),
             MsgId = m.MsgId ?? "",
             IsAuto = isAuto
         };
 
         Session.Store.AppendMessage(key, record);
         var preview = string.IsNullOrWhiteSpace(record.Image) ? record.Content : "［图片］" + (record.Content.Length == 0 ? "" : " " + record.Content);
+        if (!string.IsNullOrWhiteSpace(record.FileId)) preview = "［文件］" + record.FileName;
         TouchSession(key, contact.DisplayName, false, from, preview, ts, isAuto);
 
         if (_chatWindows.TryGetValue(key, out var window)) window.AppendRecord(record);
@@ -326,6 +337,10 @@ public partial class MainWindow : Window
             FromName = m.FromName ?? m.From ?? "",
             Content = m.Content ?? "",
             Image = m.Image ?? "",
+            FileId = m.FileId ?? "",
+            FileName = m.FileName ?? "",
+            FileSize = m.FileSize ?? 0,
+            FileKey = m.FileKey ?? "",
             Ts = ts,
             Type = MsgType.GroupChat,
             MsgId = m.MsgId ?? ""
@@ -333,6 +348,7 @@ public partial class MainWindow : Window
 
         Session.Store.AppendMessage(key, message);
         var groupPreview = string.IsNullOrWhiteSpace(message.Image) ? message.Content : "［图片］" + (message.Content.Length == 0 ? "" : " " + message.Content);
+        if (!string.IsNullOrWhiteSpace(message.FileId)) groupPreview = "［文件］" + message.FileName;
         TouchSession(key, group.Name, true, groupId, groupPreview, ts);
 
         if (_chatWindows.TryGetValue(key, out var window)) window.AppendRecord(message);
@@ -491,6 +507,58 @@ public partial class MainWindow : Window
         Session.Store.AppendMessage(key, record);
         var preview = string.IsNullOrWhiteSpace(image) ? content : "［图片］" + (string.IsNullOrWhiteSpace(content) ? "" : " " + content);
         TouchSession(key, Sessions.FirstOrDefault(s => s.Key == key)?.Title ?? peerId, isGroup, peerId, preview, msg.Ts);
+
+        _ = SendOrWarnAsync(msg);
+        return record;
+    }
+
+    /// <summary>文件已经在云端了，这里只发一条带路径和密钥的卡片消息。</summary>
+    public MessageRecord? SendFileMessage(string key, bool isGroup, string peerId, List<string> members,
+        string fileName, long fileSize, string fileId, string fileKey)
+    {
+        var msg = new ChatMessage
+        {
+            Type = MsgType.File,
+            Content = "",
+            FileId = fileId,
+            FileName = fileName,
+            FileSize = fileSize,
+            FileKey = fileKey
+        };
+
+        if (isGroup)
+        {
+            msg.GroupId = peerId;
+            msg.GroupName = Sessions.FirstOrDefault(s => s.Key == key)?.Title ?? "";
+            msg.ToList = members.Where(u => u != Session.UserId).Distinct().ToList();
+        }
+        else
+        {
+            msg.To = peerId;
+        }
+
+        msg.From = Session.UserId;
+        msg.FromName = Session.Nickname;
+        msg.Ts = ChatMessage.Now();
+        msg.MsgId = ChatMessage.NewId();
+
+        var record = new MessageRecord
+        {
+            From = Session.UserId,
+            FromName = Session.Nickname,
+            Content = "",
+            FileId = fileId,
+            FileName = fileName,
+            FileSize = fileSize,
+            FileKey = fileKey,
+            Ts = msg.Ts,
+            Type = MsgType.File,
+            MsgId = msg.MsgId
+        };
+
+        Session.Store.AppendMessage(key, record);
+        TouchSession(key, Sessions.FirstOrDefault(s => s.Key == key)?.Title ?? peerId, isGroup, peerId,
+            "［文件］" + fileName, msg.Ts);
 
         _ = SendOrWarnAsync(msg);
         return record;
