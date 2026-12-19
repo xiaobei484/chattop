@@ -7,20 +7,20 @@ namespace ChatTop.Client.Services;
 
 /// <summary>
 /// 头像图片的解码与压缩。
-/// 服务端只存一张 256×256 的小图（Base64），这里负责：
-/// ① 把用户选的图中心裁剪成正方形、缩到 256 再压成 JPEG 上传；
+/// 服务端只存一张 128×128 的小图（Base64），这里负责：
+/// ① 把用户选的图中心裁剪成正方形、缩到 128 再压成 JPEG 上传；
 /// ② 把拿到的 Base64 解码成可复用的 BitmapSource，并按内容缓存，避免列表滚动时反复解码。
 /// </summary>
 public static class AvatarStore
 {
-    /// <summary>上传时编码的边长：256 在 62px 头像框与高分屏下都够清晰。</summary>
-    private const int UploadSize = 256;
+    /// <summary>上传时编码的边长：128 在 64px 头像框里已经够用，体积只有 5~10KB。</summary>
+    private const int UploadSize = 128;
 
-    /// <summary>列表里实际显示不超过 62px，按 192 解码省内存。</summary>
-    private const int DecodeSize = 192;
+    /// <summary>解码尺寸与编码一致，列表里再小也只做缩放。</summary>
+    private const int DecodeSize = 128;
 
-    /// <summary>单张头像的二进制上限，与 Service 端一致（512KB）。</summary>
-    private const int MaxUploadBytes = 512 * 1024;
+    /// <summary>单张头像的二进制上限，与服务端一致（24KB）。</summary>
+    private const int MaxUploadBytes = 24 * 1024;
 
     private static readonly Dictionary<string, BitmapSource> Cache = new(StringComparer.Ordinal);
     private static readonly Queue<string> Order = new();
@@ -67,7 +67,7 @@ public static class AvatarStore
         }
     }
 
-    /// <summary>读用户选的图片 → 中心裁剪成正方形 → 256×256 JPEG → Base64。失败返回 null 并给出原因。</summary>
+    /// <summary>读用户选的图片 → 中心裁剪成正方形 → 128×128 JPEG → Base64。失败返回 null 并给出原因。</summary>
     public static string? FromFile(string path, out string? error)
     {
         error = null;
@@ -86,7 +86,7 @@ public static class AvatarStore
                 new Int32Rect((src.PixelWidth - side) / 2, (src.PixelHeight - side) / 2, side, side));
             var scaled = new TransformedBitmap(square, new ScaleTransform((double)UploadSize / side, (double)UploadSize / side));
 
-            var encoder = new JpegBitmapEncoder { QualityLevel = 90 };
+            var encoder = new JpegBitmapEncoder { QualityLevel = 82 };
             encoder.Frames.Add(BitmapFrame.Create(scaled));
             using var ms = new MemoryStream();
             encoder.Save(ms);
@@ -94,7 +94,7 @@ public static class AvatarStore
 
             if (bytes.Length > MaxUploadBytes)
             {
-                error = $"压到 256×256 还有 {bytes.Length / 1024} KB，超过 500KB 上限，换一张吧";
+                error = $"压到 128×128 还有 {bytes.Length / 1024} KB，超过 24KB 上限，换一张吧";
                 return null;
             }
             return Convert.ToBase64String(bytes);
