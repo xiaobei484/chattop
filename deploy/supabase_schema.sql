@@ -1,6 +1,6 @@
 -- chattop 账号库结构（Supabase / Postgres）
 -- 在 Supabase 控制台 → SQL Editor 里整段执行即可。
--- 只存账号与安全事件；聊天记录、通讯录、群关系一律不落库。
+-- 账号、安全事件、以及"客户端加密后的"聊天记录备份；服务端拿不到明文。
 
 create table if not exists accounts (
   user_id       text primary key,
@@ -37,9 +37,22 @@ create table if not exists security_events (
 );
 create index if not exists events_user_idx on security_events (user_id, created_at desc);
 
+-- 聊天记录云端备份：一行一个会话，存的是客户端加密后的密文
+create table if not exists conversation_blobs (
+  id         text primary key,
+  user_id    text not null,
+  conv_key   text not null,
+  updated_at timestamptz not null,
+  data       jsonb not null
+);
+create unique index if not exists blobs_user_key on conversation_blobs (user_id, conv_key);
+
 -- 服务端用 service_role key（只放在 Render 环境变量里），会绕过 RLS。
 -- 开 RLS 是为了让 anon key 拿到也读不到东西。
-alter table accounts        enable row level security;
-alter table devices         enable row level security;
-alter table mail_tickets    enable row level security;
-alter table security_events enable row level security;
+alter table accounts           enable row level security;
+alter table devices            enable row level security;
+alter table mail_tickets       enable row level security;
+alter table security_events    enable row level security;
+alter table conversation_blobs enable row level security;
+
+-- 密钥可从旧版本（1.0.0）直接再跑一遍这段，不会影响已有数据。
