@@ -5,14 +5,44 @@ using ChatTop.Shared;
 
 namespace ChatTop.Client.Services;
 
-/// <summary>账号、资料、安全相关都走 HTTP；聊天走长轮询（见 ImClient）。</summary>
+/// <summary>账号、资料、安全相关都走 HTTP；聊天走长轮询。</summary>
 public class ApiClient
 {
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(25) };
 
+    /// <summary>唤醒请求用短超时：它只是叫一下平台，不等容器起来。</summary>
+    private static readonly HttpClient WakeHttp = new() { Timeout = TimeSpan.FromSeconds(10) };
+
     public string BaseUrl { get; set; } = "https://chattop-25ff9.containers.snapdeploy.app";
     public string DeviceId { get; set; } = "";
     public string DeviceName { get; set; } = "";
+
+    /// <summary>服务端因为空闲休眠时，平台网关会返回一张 HTML「Waking up…」页，客户端要能认出来。</summary>
+    private static bool LooksLikeHtml(string? text) =>
+        !string.IsNullOrWhiteSpace(text) && text.TrimStart().StartsWith("<", StringComparison.Ordinal);
+
+    /// <summary>SnapDeploy 的容器名：chattop-25ff9.containers.snapdeploy.app → chattop-25ff9。</summary>
+    private string? WakeUrl()
+    {
+        const string suffix = ".containers.snapdeploy.app";
+        var host = BaseUrl.Trim().Replace("https://", "").Replace("http://", "").TrimEnd('/');
+        if (!host.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)) return null;
+        var name = host[..^suffix.Length];
+        return name.Length == 0 ? null : "https://snapdeploy.dev/api/public/wake/" + name;
+    }
+
+    /// <summary>顺手打一下平台唤醒接口，别让用户干等 90 秒还不知道发生了什么。</summary>
+    private void TryWakeInBackground()
+    {
+        var url = WakeUrl();
+        if (url is null) return;
+        _ = Task.Run(async () =>
+        {
+            try { using var _r = await WakeHttp.PostAsync(url, null); } catch { }
+        });
+    }
+
+    private const string SleepHint = "服务端正在从休眠中唤醒（免费档空闲 15 分钟会自动休眠）。唤醒大约需要 40~90 秒，稍等一下再点一次就好，不需要重装或改设置。";
 
     private string Url(string path) => BaseUrl.TrimEnd('/') + path;
 
@@ -24,11 +54,17 @@ public class ApiClient
             using var content = new StringContent(json, Encoding.UTF8, "application/json");
             using var resp = await Http.PostAsync(Url(path), content);
             var text = await resp.Content.ReadAsStringAsync();
+            if (LooksLikeHtml(text))
+            {
+                TryWakeInBackground();
+                return ApiResult.Fail(SleepHint);
+            }
             return Deserialize(text);
         }
         catch (TaskCanceledException)
         {
-            return ApiResult.Fail("连接服务器超时，请检查网络或服务器地址");
+            TryWakeInBackground();
+            return ApiResult.Fail("连接服务器超时。" + SleepHint);
         }
         catch (Exception ex)
         {
@@ -42,11 +78,17 @@ public class ApiClient
         {
             using var resp = await Http.GetAsync(Url(path));
             var text = await resp.Content.ReadAsStringAsync();
+            if (LooksLikeHtml(text))
+            {
+                TryWakeInBackground();
+                return ApiResult.Fail(SleepHint);
+            }
             return Deserialize(text);
         }
         catch (TaskCanceledException)
         {
-            return ApiResult.Fail("连接服务器超时，请检查网络或服务器地址");
+            TryWakeInBackground();
+            return ApiResult.Fail("连接服务器超时。" + SleepHint);
         }
         catch (Exception ex)
         {
