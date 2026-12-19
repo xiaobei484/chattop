@@ -3,6 +3,10 @@ name: build-exe
 on:
   push:
     branches: [ main ]
+    paths:
+      - 'src/**'
+      - 'installer/**'
+      - '.github/workflows/build-exe.yml'
   workflow_dispatch:
 
 jobs:
@@ -66,7 +70,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: chattop-setup
-          path: publish/chattop-1.0.0-setup.exe
+          path: publish/chattop-1.1.0-setup.exe
 
   build-server:
     runs-on: ubuntu-latest
@@ -99,27 +103,29 @@ jobs:
 
       - name: 整理文件名
         run: |
-          cp dist/self-contained/ChatTop.exe chattop-1.0.0-win64.exe
-          cp dist/framework-dependent/ChatTop.exe chattop-1.0.0-win64-framework.exe
-          cp dist/setup/chattop-1.0.0-setup.exe chattop-1.0.0-setup.exe
-          ls -lh chattop-1.0.0-*.exe
+          cp dist/self-contained/ChatTop.exe chattop-1.1.0-win64.exe
+          cp dist/framework-dependent/ChatTop.exe chattop-1.1.0-win64-framework.exe
+          cp dist/setup/chattop-1.1.0-setup.exe chattop-1.1.0-setup.exe
+          ls -lh chattop-1.1.0-*.exe
 
       - name: 写发布说明
         run: |
           cat > release-notes.md <<'EOF'
-          chattop 1.0.0 —— Windows 客户端
+          chattop 1.1.0 —— Windows 客户端
 
-          **普通用户装这个：`chattop-1.0.0-setup.exe`**
+          **普通用户装这个：`chattop-1.1.0-setup.exe`**
           安装包（Inno Setup）：带向导，自动建开始菜单与桌面快捷方式，可在"应用和功能"里卸载。
           默认装到 `%LOCALAPPDATA%\Programs\chattop`，不需要管理员权限。
 
           其他两个文件：
 
-          - `chattop-1.0.0-win64.exe`：绿色版，自包含单文件，双击即用，不需要装 .NET
-          - `chattop-1.0.0-win64-framework.exe`：依赖框架版，体积小，需先装 .NET 8 桌面运行时
+          - `chattop-1.1.0-win64.exe`：绿色版，自包含单文件，双击即用，不需要装 .NET
+          - `chattop-1.1.0-win64-framework.exe`：依赖框架版，体积小，需先装 .NET 8 桌面运行时
 
           三个包都是同一份客户端代码。聊天记录与配置统一放在 `%LOCALAPPDATA%\ChatTop`，卸载不会删数据。
-          首次启动在设置里填服务端地址（默认 http://127.0.0.1:5000），账号用邮箱注册。
+          服务端地址已内置（chattop-25ff9.containers.snapdeploy.app），打开就能注册登录，不需要填任何配置。
+
+          本版功能：文字 / 图片 / 文件传输（≤50MB，加密直传）、消息撤回（2 分钟内）、本地删除、单聊已读回执、群聊、好友、昵称头像签名、自动回复、密文云端备份。
           EOF
           cat release-notes.md
 
@@ -128,13 +134,13 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -e
-          TAG="v1.0.0"
+          TAG="v1.1.0"
           if ! gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
-            gh release create "$TAG" --repo "${{ github.repository }}" --title "chattop 1.0.0" --notes-file release-notes.md
+            gh release create "$TAG" --repo "${{ github.repository }}" --title "chattop 1.1.0" --notes-file release-notes.md
           fi
           gh release upload "$TAG" \
-            chattop-1.0.0-win64.exe \
-            chattop-1.0.0-win64-framework.exe \
-            chattop-1.0.0-setup.exe \
+            chattop-1.1.0-win64.exe \
+            chattop-1.1.0-win64-framework.exe \
+            chattop-1.1.0-setup.exe \
             --repo "${{ github.repository }}" --clobber
           gh release edit "$TAG" --repo "${{ github.repository }}" --notes-file release-notes.md
