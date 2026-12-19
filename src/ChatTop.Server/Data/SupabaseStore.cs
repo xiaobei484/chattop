@@ -138,6 +138,40 @@ public class SupabaseStore : IStore
         return rows.Select(r => r["data"]!.Deserialize<SecurityEvent>(ChatJson.Options)!).Where(e => e != null).ToList();
     }
 
+    // ---------- 会话密文（云端备份） ----------
+
+    public async Task<ConversationBlob?> GetBlobAsync(string userId, string convKey)
+    {
+        var rows = await SelectAsync("conversation_blobs",
+            $"user_id=eq.{Q(userId)}&conv_key=eq.{Q(convKey)}&select=data&limit=1");
+        return rows.FirstOrDefault()?["data"]?.Deserialize<ConversationBlob>(ChatJson.Options);
+    }
+
+    public async Task<List<ConversationBlob>> ListBlobsAsync(string userId)
+    {
+        var rows = await SelectAsync("conversation_blobs",
+            $"user_id=eq.{Q(userId)}&select=data&order=conv_key.asc");
+        return rows.Select(r => r["data"]?.Deserialize<ConversationBlob>(ChatJson.Options))
+            .Where(b => b is not null).Select(b => b!).ToList();
+    }
+
+    public async Task UpsertBlobAsync(ConversationBlob blob)
+    {
+        var body = new JsonObject
+        {
+            ["id"] = blob.Id,
+            ["user_id"] = blob.UserId,
+            ["conv_key"] = blob.ConvKey,
+            ["updated_at"] = Iso(blob.UpdatedAt),
+            ["data"] = ToNode(blob)
+        };
+        await SendAsync(HttpMethod.Post, "conversation_blobs", body, "resolution=merge-duplicates,return=minimal");
+    }
+
+    public async Task DeleteBlobAsync(string userId, string convKey) =>
+        await SendAsync(HttpMethod.Delete,
+            $"conversation_blobs?user_id=eq.{Q(userId)}&conv_key=eq.{Q(convKey)}", null, "return=minimal");
+
     // ---------- 底层 ----------
 
     private static string Q(string s) => Uri.EscapeDataString(s);
@@ -156,12 +190,11 @@ public class SupabaseStore : IStore
         return node is JsonArray arr ? arr.Select(n => n!).ToList() : new List<JsonNode>();
     }
 
-    private async Task SendAsync(HttpMethod method, string path, JsonObject body, string prefer)
+    private async Task SendAsync(HttpMethod method, string path, JsonObject? body, string prefer)
     {
-        using var req = new HttpRequestMessage(method, $"{_base}/{path}")
-        {
-            Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json")
-        };
+        using var req = new HttpRequestMessage(method, $"{_base}/{path}");
+        if (body is not null)
+            req.Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json");
         req.Headers.TryAddWithoutValidation("Prefer", prefer);
         using var resp = await _http.SendAsync(req);
         if (!resp.IsSuccessStatusCode)
