@@ -27,6 +27,11 @@ public partial class RegisterWindow : Window
 
     private void Close_Click(object sender, RoutedEventArgs e) => DialogResult = false;
 
+    /// <summary>注册时填的密码，交给登录窗口派生备份密钥，用完即弃。</summary>
+    public string? Password { get; private set; }
+
+    private string _signupPassword = "";
+
     private void Status(string text, bool error = true)
     {
         StatusText.Text = text;
@@ -63,7 +68,7 @@ public partial class RegisterWindow : Window
         var nick = NickBox.Text.Trim();
         var email = EmailBox.Text.Trim();
         var pwd = PwdBox.Password;
-
+        _signupPassword = pwd;
         if (userId.Length == 0) { Status("请填写账号"); return; }
         if (nick.Length == 0) { Status("请填写昵称"); return; }
         if (email.Length == 0) { Status("请填写邮箱"); return; }
@@ -128,6 +133,7 @@ public partial class RegisterWindow : Window
         }
 
         Result = r;
+        Password = _signupPassword;
         DialogResult = true;
     }
 }
