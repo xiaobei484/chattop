@@ -5,13 +5,13 @@ using ChatTop.Shared;
 namespace ChatTop.Server.Web;
 
 /// <summary>
-/// 账号资料类接口：改头像、改昵称。
-/// 单独成文件，避免 Api.cs 继续膨胀。昵称不要求唯一（账号 UserId 才是唯一标识）。
+/// 账号资料类接口。目前只有改昵称，单独成文件，避免 Api.cs 继续膨胀。
+/// 昵称唯一性不要求（账号 UserId 才是唯一标识），所以这里只做长度和频率限制。
 /// </summary>
 public static class AccountApi
 {
-    /// <summary>头像上限：24KB 二进制。客户端会先裁成 128×128 的 JPEG，正常只有 5~10KB。</summary>
-    private const int MaxAvatarBytes = 24 * 1024;
+    /// <summary>头像上限：512KB 二进制。客户端会先裁成 256×256 的 JPEG，正常只有 20~40KB。</summary>
+    private const int MaxAvatarBytes = 512 * 1024;
 
     public static void MapAccountApi(this WebApplication app)
     {
@@ -45,7 +45,7 @@ public static class AccountApi
             try { bytes = Convert.FromBase64String(data); }
             catch { return Fail("图片数据不正确"); }
 
-            if (bytes.Length > MaxAvatarBytes) return Fail("头像不能超过 24KB，请换一张小一点的图片");
+            if (bytes.Length > MaxAvatarBytes) return Fail("头像不能超过 500KB，请换一张小一点的图片");
             if (!IsImage(bytes)) return Fail("只支持 JPG / PNG 图片");
 
             if (!RateLimit.Allow("avatar:" + account.UserId, 10, TimeSpan.FromMinutes(10)))

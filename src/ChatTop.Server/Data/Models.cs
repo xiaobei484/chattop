@@ -10,7 +10,7 @@ public class Account
     /// <summary>pending / active / frozen / deleted</summary>
     public string Status { get; set; } = "pending";
     public string Signature { get; set; } = "";
-    /// <summary>头像：Base64 的 128×128 JPEG/PNG，空表示用昵称首字色块。</summary>
+    /// <summary>头像：Base64 的 256×256 JPEG/PNG，空表示用昵称首字色块。上限 512KB。</summary>
     public string Avatar { get; set; } = "";
     public bool AutoReplyEnabled { get; set; }
     public string AutoReplyText { get; set; } = "";
