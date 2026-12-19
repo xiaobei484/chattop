@@ -33,6 +33,7 @@ public partial class MainWindow : Window
         Session.Main = this;
         NickText.Text = Session.Nickname;
         AvatarText.Text = Session.Nickname.Length > 0 ? Session.Nickname[..1] : "C";
+        RefreshSelfAvatar();
 
         SessionList.ItemsSource = Sessions;
         ContactList.ItemsSource = Contacts;
@@ -81,12 +82,22 @@ public partial class MainWindow : Window
         UpdateEmptyState();
     }
 
+    /// <summary>顶栏头像：有自定义图就显示图，没有就显示昵称首字。</summary>
+    private void RefreshSelfAvatar()
+    {
+        var bmp = AvatarStore.Decode(Session.Me?.Avatar);
+        SelfAvatarBrush.ImageSource = bmp;
+        SelfAvatarEllipse.Visibility = bmp is null ? Visibility.Collapsed : Visibility.Visible;
+        AvatarText.Visibility = bmp is null ? Visibility.Visible : Visibility.Collapsed;
+    }
+
     private static ContactItem ToContactVm(ContactRecord r) => new()
     {
         UserId = r.UserId,
         Nickname = r.Nickname,
         Remark = r.Remark,
-        Signature = r.Signature
+        Signature = r.Signature,
+        Avatar = r.Avatar
     };
 
     private static ChatGroup ToGroupVm(GroupRecord g) => new()
@@ -135,6 +146,7 @@ public partial class MainWindow : Window
         {
             session.Title = title;
             session.Signature = signature;
+            if (!isGroup) session.Avatar = Contacts.FirstOrDefault(c => c.UserId == peerId)?.Avatar ?? "";
             if (!isGroup) session.Online = online;
             if (isGroup)
             {
@@ -579,12 +591,14 @@ public partial class MainWindow : Window
         if (!string.IsNullOrWhiteSpace(r.Account.Nickname)) contact.Nickname = r.Account.Nickname;
         contact.Signature = r.Account.Signature;
         contact.Online = r.Account.Online;
+        contact.Avatar = r.Account.Avatar;
 
         var record = Session.Store.LoadContacts().FirstOrDefault(c => c.UserId == userId);
         if (record is not null)
         {
             record.Nickname = contact.Nickname;
             record.Signature = contact.Signature;
+            record.Avatar = contact.Avatar;
             Session.Store.UpsertContact(record);
         }
 
@@ -593,6 +607,7 @@ public partial class MainWindow : Window
         {
             session.Title = contact.DisplayName;
             session.Online = contact.Online;
+            session.Avatar = contact.Avatar;
         }
     }
 
@@ -656,6 +671,7 @@ public partial class MainWindow : Window
     {
         new SettingsWindow { Owner = this }.ShowDialog();
         NickText.Text = Session.Nickname;
+        RefreshSelfAvatar();
         AvatarText.Text = Session.Nickname.Length > 0 ? Session.Nickname[..1] : "C";
     }
 
