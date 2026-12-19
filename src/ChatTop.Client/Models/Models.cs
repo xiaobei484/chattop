@@ -176,6 +176,7 @@ public class MessageItem
     public string From { get; set; } = "";
     public string FromName { get; set; } = "";
     public string Content { get; set; } = "";
+    public string Image { get; set; } = "";
     public long Ts { get; set; }
     public bool IsMine { get; set; }
     public bool IsAuto { get; set; }
@@ -184,7 +185,24 @@ public class MessageItem
         ? DateTimeOffset.FromUnixTimeMilliseconds(Ts).ToLocalTime().ToString("HH:mm")
         : "";
 
-    public string NameText => IsMine ? "" : FromName;
+    /// <summary>图片按 360 宽解码进内存；懒加载，XAML 第一次绑定才解码。</summary>
+    public System.Windows.Media.ImageSource? ImageBitmap
+    {
+        get
+        {
+            if (_bitmap is not null || string.IsNullOrWhiteSpace(Image)) return _bitmap;
+            _bitmap = Services.ChatImage.Decode(Image);
+            return _bitmap;
+        }
+    }
+    private System.Windows.Media.ImageSource? _bitmap;
+
+    public Visibility ImageVisibility =>
+        string.IsNullOrWhiteSpace(Image) ? Visibility.Collapsed : Visibility.Visible;
+
+    public Visibility TextVisibility =>
+        string.IsNullOrWhiteSpace(Content) ? Visibility.Collapsed : Visibility.Visible;
+
     public Visibility NameVisibility => IsMine || string.IsNullOrWhiteSpace(FromName) ? Visibility.Collapsed : Visibility.Visible;
     public HorizontalAlignment Alignment => IsMine ? HorizontalAlignment.Right : HorizontalAlignment.Left;
     public Brush BubbleBrush => IsMine ? new SolidColorBrush(Color.FromRgb(0x1E, 0x9F, 0xFF)) : Brushes.White;
@@ -199,6 +217,8 @@ public class MessageRecord
     public string From { get; set; } = "";
     public string FromName { get; set; } = "";
     public string Content { get; set; } = "";
+    /// <summary>图片消息的 Base64（无前缀）；普通文本消息为空。</summary>
+    public string Image { get; set; } = "";
     public long Ts { get; set; }
     public string Type { get; set; } = "chat";
     public string MsgId { get; set; } = "";
