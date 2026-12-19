@@ -182,6 +182,58 @@ public class MessageDispatcher
                 }
                 break;
             }
+            case MsgType.Recall:
+            {
+                // 撤回只是个通知帧：不落库、不带正文，客户端收到后按 msgId 改自己那份记录
+                if (string.IsNullOrWhiteSpace(msg.TargetMsgId)) return;
+                msg.Content = null;
+                msg.Image = null;
+                msg.FileId = null;
+                msg.FileName = null;
+                msg.FileKey = null;
+                msg.FileSize = null;
+                msg.ReadTs = null;
+
+                var json = msg.ToJson();
+                if (!string.IsNullOrWhiteSpace(msg.GroupId) && msg.ToList is { Count: > 0 })
+                {
+                    foreach (var user in msg.ToList.Where(u => !string.IsNullOrWhiteSpace(u))
+                                                   .Select(u => u.Trim().ToLowerInvariant())
+                                                   .Distinct()
+                                                   .Where(u => u != conn.UserId))
+                    {
+                        await _hub.SendToUserAsync(user, json);
+                    }
+                }
+                else
+                {
+                    if (string.IsNullOrWhiteSpace(msg.To) || msg.To == conn.UserId) return;
+                    if (await _hub.SendToUserAsync(msg.To, json) == 0)
+                    {
+                        await conn.SendAsync(new ChatMessage
+                        {
+                            Type = MsgType.System,
+                            Content = $"对方 {msg.To} 当前不在线，撤回只在你本机生效",
+                            Ts = ChatMessage.Now()
+                        }.ToJson());
+                    }
+                }
+                break;
+            }
+            case MsgType.Read:
+            {
+                // 已读回执：单聊专用，静默转发。对方不在线直接丢掉，不值得为它排队，也不该触发自动回复
+                if (string.IsNullOrWhiteSpace(msg.To) || msg.To == conn.UserId) return;
+                if (msg.ReadTs is null or <= 0) return;
+                msg.Content = null;
+                msg.Image = null;
+                msg.FileId = null;
+                msg.FileName = null;
+                msg.FileKey = null;
+                msg.FileSize = null;
+                await _hub.SendToUserAsync(msg.To, msg.ToJson());
+                break;
+            }
             case MsgType.Ping:
                 await conn.SendAsync(new ChatMessage { Type = MsgType.Pong, Ts = ChatMessage.Now() }.ToJson());
                 break;

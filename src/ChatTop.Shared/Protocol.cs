@@ -17,6 +17,10 @@ public static class MsgType
     public const string GroupAccept = "group_accept";
     public const string GroupReject = "group_reject";
     public const string GroupJoin = "group_join";
+    /// <summary>撤回：发送方声明「这条是我发的，撤掉」，服务端只转发，改的还是双方本地记录。</summary>
+    public const string Recall = "recall";
+    /// <summary>已读回执：单聊专用，「我读到你第 readTs 毫秒之前的消息了」。</summary>
+    public const string Read = "read";
     public const string Presence = "presence";
     public const string AutoReply = "auto_reply";
     public const string System = "system";
@@ -42,10 +46,14 @@ public class ChatMessage
     public string? FileId { get; set; }
     public string? FileName { get; set; }
     public long? FileSize { get; set; }
-    /// <summary>base64(32 字节 AES 密钥 + 12 字节起始 IV)。服务端只转发，不解析，存储桶里只有密文。</summary>
+    /// <summary>base64(32 字节 AES 密钥 + 12 字节起始 IV)。服务端只转发，不解析、不落库，存储桶里只有密文。</summary>
     public string? FileKey { get; set; }
     public long Ts { get; set; }
     public string? MsgId { get; set; }
+    /// <summary>撤回专用：被撤回那条消息的 msgId。</summary>
+    public string? TargetMsgId { get; set; }
+    /// <summary>已读回执专用：我一共读到了这个时间点（毫秒），前面我发的消息都算已读。</summary>
+    public long? ReadTs { get; set; }
     public bool? IsAuto { get; set; }
     /// <summary>presence 专用：被广播的账号。</summary>
     public string? UserId { get; set; }
