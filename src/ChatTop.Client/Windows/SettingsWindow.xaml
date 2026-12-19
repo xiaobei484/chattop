@@ -40,6 +40,15 @@
                         </StackPanel>
                     </Border>
 
+                    <TextBlock Text="昵称（1~20 个字）" FontSize="12" Foreground="{StaticResource SubTextBrush}"
+                               Margin="2,16,0,6" />
+                    <Border Background="{StaticResource InputBrush}" BorderBrush="{StaticResource LineBrush}"
+                            BorderThickness="1" CornerRadius="9" Height="38" Padding="12,0">
+                        <TextBox x:Name="NickBox" Style="{StaticResource InputBox}" MaxLength="20" />
+                    </Border>
+                    <Button Content="保存昵称" Style="{StaticResource GhostButton}" HorizontalAlignment="Left"
+                            Margin="0,8,0,0" Click="SaveNickname_Click" />
+
                     <TextBlock Text="个性签名（最多 40 字）" FontSize="12" Foreground="{StaticResource SubTextBrush}"
                                Margin="2,16,0,6" />
                     <Border Background="{StaticResource InputBrush}" BorderBrush="{StaticResource LineBrush}"

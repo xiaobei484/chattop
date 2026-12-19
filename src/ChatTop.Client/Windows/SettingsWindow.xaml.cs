@@ -19,6 +19,7 @@ public partial class SettingsWindow : Window
         IdText.Text = $"{me?.Nickname}（{me?.UserId}）";
         EmailText.Text = me?.Email ?? "";
         StatusText.Text = $"账号状态：{StatusName(me?.Status)}　·　服务器：{Session.Config.ServerUrl}";
+        NickBox.Text = me?.Nickname ?? "";
         SignatureBox.Text = me?.Signature ?? "";
         AutoReplyCheck.IsChecked = me?.AutoReplyEnabled ?? false;
         AutoReplyBox.Text = me?.AutoReplyText ?? "";
@@ -88,6 +89,30 @@ public partial class SettingsWindow : Window
     {
         TipText.Text = text;
         TipText.Foreground = ok ? System.Windows.Media.Brushes.SeaGreen : System.Windows.Media.Brushes.IndianRed;
+    }
+
+    private async void SaveNickname_Click(object sender, RoutedEventArgs e)
+    {
+        var nickname = NickBox.Text.Trim();
+        if (nickname.Length is < 1 or > 20) { Tip("昵称需为 1~20 个字", false); return; }
+
+        var r = await Session.Api.PostAsync("/api/account/nickname", new NicknameRequest
+        {
+            Token = Session.Token,
+            Nickname = nickname
+        });
+
+        if (!r.Ok) { Tip(r.Message, false); return; }
+
+        if (Session.Me is not null) Session.Me.Nickname = nickname;
+        var profile = Session.Store.LoadProfile();
+        if (profile is not null)
+        {
+            profile.Nickname = nickname;
+            Session.Store.SaveProfile(profile);
+        }
+        IdText.Text = $"{nickname}（{Session.Me?.UserId}）";
+        Tip(r.Message);
     }
 
     private async void SaveSignature_Click(object sender, RoutedEventArgs e)
