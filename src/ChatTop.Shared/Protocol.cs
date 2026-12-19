@@ -8,6 +8,7 @@ public static class MsgType
 {
     public const string Hello = "hello";
     public const string Chat = "chat";
+    public const string File = "file";
     public const string GroupChat = "group_chat";
     public const string FriendRequest = "friend_request";
     public const string FriendAccept = "friend_accept";
@@ -37,6 +38,12 @@ public class ChatMessage
     public string? Content { get; set; }
     /// <summary>聊天图片：压缩后的 JPEG 的 Base64（不带 data: 前缀）。有值就表示这条是图片消息，Content 只当配文。</summary>
     public string? Image { get; set; }
+    /// <summary>文件消息：存储路径，形如 user_id/f&lt;32位小写&gt;.bin。</summary>
+    public string? FileId { get; set; }
+    public string? FileName { get; set; }
+    public long? FileSize { get; set; }
+    /// <summary>base64(32 字节 AES 密钥 + 12 字节起始 IV)。服务端只转发，不解析，存储桶里只有密文。</summary>
+    public string? FileKey { get; set; }
     public long Ts { get; set; }
     public string? MsgId { get; set; }
     public bool? IsAuto { get; set; }
