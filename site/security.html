@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>chattop 安全中心</title>
+<meta name="description" content="chattop 安全中心：紧急冻结、双因子解冻、设备与安全事件、改密踢线与注销。">
+<style>
+:root{--pri:#1E9FFF;--bg:#f5f9ff;--ink:#2b333b;--sub:#66727f;--line:#e3ecf7;--warn:#e05555;--ok:#2fae6a}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;color:var(--ink);background:var(--bg);line-height:1.7}
+a{color:var(--pri);text-decoration:none}
+.wrap{max-width:860px;margin:0 auto;padding:0 18px}
+header{background:#fff;border-bottom:1px solid var(--line)}
+header .wrap{display:flex;align-items:center;gap:16px;height:58px}
+.logo{font-size:18px;font-weight:700;color:var(--pri)}
+header nav{margin-left:auto;display:flex;gap:16px;font-size:14px}
+header nav a{color:var(--sub)}
+h1{font-size:26px;margin:34px 0 6px}
+.hint{color:var(--sub);font-size:14px;margin:0 0 20px}
+.bar{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px 16px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:18px}
+.bar label{font-size:13px;color:var(--sub)}
+input,textarea,select{font:inherit;color:inherit;background:#fff;border:1px solid var(--line);border-radius:9px;padding:9px 11px;outline:none;width:100%}
+input:focus,textarea:focus{border-color:var(--pri);box-shadow:0 0 0 3px rgba(30,159,255,.12)}
+.bar input{width:auto;flex:1;min-width:220px}
+button{font:inherit;cursor:pointer;border:0;border-radius:9px;padding:9px 18px;background:var(--pri);color:#fff;font-weight:600}
+button:hover{background:#0d88e0}
+button.ghost{background:#fff;color:var(--pri);border:1px solid var(--line)}
+button.danger{background:var(--warn)}
+button:disabled{opacity:.55;cursor:default}
+tabs{display:flex;gap:8px;margin:0 0 16px;flex-wrap:wrap}
+tabs button{background:#fff;color:var(--sub);border:1px solid var(--line)}
+tabs button.on{background:#e9f4ff;color:var(--pri);border-color:#bfe0ff}
+.panel{background:#fff;border:1px solid var(--line);border-radius:14px;padding:22px;display:none}
+.panel.on{display:block}
+.panel h2{font-size:17px;margin:0 0 4px}
+.panel p.sub{color:var(--sub);font-size:13px;margin:0 0 18px}
+.field{margin-bottom:14px}
+.field label{display:block;font-size:13px;color:var(--sub);margin-bottom:6px}
+.row{display:grid;gap:12px;grid-template-columns:1fr 1fr}
+@media(max-width:620px){.row{grid-template-columns:1fr}}
+.msg{margin-top:14px;font-size:14px;border-radius:10px;padding:10px 14px;display:none}
+.msg.ok{display:block;background:#eefaf2;color:#1d7d4c;border:1px solid #cbead8}
+.msg.err{display:block;background:#fdeeee;color:#a63c3c;border:1px solid #f3d2d2}
+.msg.info{display:block;background:#eef6ff;color:#1a6ba8;border:1px solid #d5e8fa}
+.kv{display:flex;gap:10px;font-size:14px;padding:7px 0;border-bottom:1px dashed var(--line)}
+.kv b{width:96px;color:var(--sub);font-weight:400;flex:none}
+.list{margin-top:8px;max-height:260px;overflow:auto}
+.item{font-size:13px;padding:8px 0;border-bottom:1px dashed var(--line);color:var(--sub)}
+.item strong{color:var(--ink);font-weight:600}
+.sec{margin-top:26px;padding-top:18px;border-top:1px solid var(--line)}
+.sec h3{font-size:15px;margin:0 0 10px}
+.dangerbox{border:1px solid #f3d2d2;background:#fffafa;border-radius:12px;padding:16px}
+footer{padding:34px 0;color:var(--sub);font-size:12px;text-align:center}
+</style>
+</head>
+<body>
+
+<header><div class="wrap">
+  <div class="logo">chattop 安全中心</div>
+  <nav><a href="index.html">官网</a><a href="https://github.com/xiaobei484/chattop">GitHub</a></nav>
+</div></header>
+
+<div class="wrap">
+<h1>账号安全</h1>
+<p class="hint">不用打开客户端。先填上你自己服务端的地址，所有请求都直发那边，本站不存任何数据（只在你浏览器里记一个地址）。</p>
+
+<div class="bar">
+  <label>服务端</label>
+  <input id="api" placeholder="https://你的服务端域名">
+  <button id="save">保存</button>
+  <span id="dot" style="font-size:13px;color:var(--sub)"></span>
+</div>
+
+<tabs>
+  <button data-tab="freeze" class="on">紧急冻结</button>
+  <button data-tab="unfreeze">解冻账号</button>
+  <button data-tab="me">我的账号</button>
+</tabs>
+
+<div class="panel on" id="p-freeze">
+  <h2>紧急冻结</h2>
+  <p class="sub">怀疑被盗号，不用登录就能冻结。立即踢掉全部在线设备，并禁止登录。</p>
+  <div class="field"><label>账号（用户名或绑定的邮箱）</label><input id="f-user" autocomplete="off"></div>
+  <div class="field"><label>冻结原因（可选）</label><input id="f-reason" placeholder="例如：手机丢了，怀疑密码外洩"></div>
+  <button id="f-go">立即冻结</button>
+  <div class="msg" id="f-msg"></div>
+</div>
+
+<div class="panel" id="p-unfreeze">
+  <h2>解冻账号</h2>
+  <p class="sub">两步：先发验证码到注册邮箱，再填验证码 + 一枚恢复码，同时设新密码（不能与旧密码相同）。</p>
+  <div class="row">
+    <div class="field"><label>账号</label><input id="u-user" autocomplete="off"></div>
+    <div class="field"><label>注册邮箱</label><input id="u-mail" autocomplete="off"></div>
+  </div>
+  <button class="ghost" id="u-send">发送解冻验证码</button>
+  <div class="msg" id="u-msg"></div>
+  <div class="sec" id="u-step2" style="display:none">
+    <h3>第二步</h3>
+    <div class="row">
+      <div class="field"><label>邮件验证码</label><input id="u-code" inputmode="numeric"></div>
+      <div class="field"><label>恢复码（注册时存的那 8 枚之一）</label><input id="u-rc" autocomplete="off"></div>
+    </div>
+    <div class="field"><label>新密码（至少 8 位）</label><input id="u-pwd" type="password"></div>
+    <button id="u-go">解冻并设新密码</button>
+    <div class="msg" id="u-msg2"></div>
+  </div>
+</div>
+
+<div class="panel" id="p-me">
+  <h2>我的账号</h2>
+  <p class="sub">先发验证码到邮箱，验过后进入账号面板，能看设备与安全事件、改密码、踢下线、换绑邮箱、注销。</p>
+  <div class="row">
+    <div class="field"><label>账号</label><input id="m-user" autocomplete="off"></div>
+    <div class="field"><label>注册邮箱</label><input id="m-mail" autocomplete="off"></div>
+  </div>
+  <button class="ghost" id="m-send">发送登录验证码</button>
+  <div class="msg" id="m-msg"></div>
+  <div class="sec" id="m-step2" style="display:none">
+    <div class="row" style="align-items:end">
+      <div class="field" style="margin:0"><label>邮件验证码</label><input id="m-code" inputmode="numeric"></div>
+      <div class="field" style="margin:0"><label>&nbsp;</label><button id="m-login">进入账号面板</button></div>
+    </div>
+  </div>
+
+  <div id="m-panel" style="display:none;margin-top:22px">
+    <div class="sec" style="margin-top:0;border-top:0;padding-top:0">
+      <h3>账号概况</h3>
+      <div id="m-acc"></div>
+    </div>
+    <div class="sec">
+      <h3>登录设备</h3>
+      <div class="list" id="m-devices"></div>
+    </div>
+    <div class="sec">
+      <h3>安全事件</h3>
+      <div class="list" id="m-events"></div>
+    </div>
+    <div class="sec">
+      <h3>改密码</h3>
+      <div class="row" style="align-items:end">
+        <div class="field" style="margin:0"><label>新密码（至少 8 位）</label><input id="a-pwd" type="password"></div>
+        <div class="field" style="margin:0"><label>&nbsp;</label><button id="a-pwdgo">修改</button></div>
+      </div>
+    </div>
+    <div class="sec">
+      <h3>换绑邮箱</h3>
+      <div class="row" style="align-items:end">
+        <div class="field" style="margin:0"><label>新邮箱</label><input id="a-newmail" autocomplete="off"></div>
+        <div class="field" style="margin:0"><label>&nbsp;</label><button class="ghost" id="a-sendcode">发验证码到新邮箱</button></div>
+      </div>
+      <div class="row" style="margin-top:12px;align-items:end">
+        <div class="field" style="margin:0"><label>新邮箱验证码</label><input id="a-ncode" inputmode="numeric"></div>
+        <div class="field" style="margin:0"><label>恢复码</label><input id="a-rc" autocomplete="off"></div>
+        <div class="field" style="margin:0"><label>&nbsp;</label><button id="a-bindgo">确认换绑</button></div>
+      </div>
+    </div>
+    <div class="sec">
+      <h3>其他操作</h3>
+      <div style="display:flex;gap:10px;flex-wrap:wrap">
+        <button class="ghost" id="a-kick">踢所有设备下线</button>
+        <button class="ghost" id="a-freeze">冻结此账号</button>
+      </div>
+    </div>
+    <div class="sec">
+      <div class="dangerbox">
+        <h3 style="color:var(--warn)">注销账号</h3>
+        <p class="sub" style="margin-bottom:10px">不可恢复。聊天记录存在本机，但账号、好友关系、群成员身份会被清掉。</p>
+        <button class="danger" id="a-del">确认注销</button>
+      </div>
+    </div>
+    <div class="msg" id="m-action-msg"></div>
+  </div>
+</div>
+
+<footer>chattop 安全中心 · 纯静态页，不收集数据 · 接口鉴权靠邮箱验证码与<code>secToken</code></footer>
+</div>
+
+<script>
+var $=function(s){return document.querySelector(s)};
+var base=function(){return (localStorage.getItem('chattop.api')||'').replace(/\/+$/,'')};
+var cur={ticket:null,sec:sessionStorage.getItem('chattop.sec')||null,rebind:null,uid:null};
+
+function msg(el,text,kind){
+  el.className='msg '+(kind||'info');
+  el.textContent=text;
+  if(!text){el.className='msg'}
+}
+function fail(el,e){msg(el,(e&&e.message)||String(e),'err')}
+function busy(b,on){b.disabled=!!on}
+
+function api(path,body,method){
+  var b=base();
+  if(!b) return Promise.reject(new Error('先填服务端地址并保存'));
+  return fetch(b+path,{method:method||'POST',headers:{'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined})
+    .then(function(r){
+      return r.text().then(function(t){
+        var j=null;try{j=t?JSON.parse(t):null}catch(e){}
+        if(!r.ok){
+          var m=(j&&(j.error||j.message||j.detail))||('HTTP '+r.status);
+          throw new Error(m);
+        }
+        return j||{};
+      });
+    });
+}
+
+// —— 服务端地址 ——
+$('#api').value=base();
+function refreshDot(){
+  var d=$('#dot');
+  if(!base()){d.textContent='未设置';d.style.color='var(--sub)';return}
+  d.textContent='检测中…';d.style.color='var(--sub)';
+  fetch(base()+'/api/health').then(function(r){return r.json()}).then(function(j){
+    d.textContent=j&&j.ok?'已连接':'已连接（服务异常）';
+    d.style.color=j&&j.ok?'var(--ok)':'var(--warn)';
+  }).catch(function(){d.textContent='连不上';d.style.color='var(--warn)'});
+}
+$('#save').onclick=function(){
+  localStorage.setItem('chattop.api',$('#api').value.trim().replace(/\/+$/,''));
+  refreshDot();
+};
+$('#api').addEventListener('keydown',function(e){if(e.key==='Enter')$('#save').click()});
+refreshDot();
+
+// —— 标签 ——
+Array.prototype.forEach.call(document.querySelectorAll('tabs button'),function(b){
+  b.onclick=function(){
+    Array.prototype.forEach.call(document.querySelectorAll('tabs button'),function(x){x.className=''});
+    b.className='on';
+    Array.prototype.forEach.call(document.querySelectorAll('.panel'),function(p){p.className='panel'});
+    $('#p-'+b.dataset.tab).className='panel on';
+  };
+});
+
+// —— 紧急冻结 ——
+$('#f-go').onclick=function(){
+  var el=$('#f-msg');msg(el,'');
+  var uid=$('#f-user').value.trim();
+  if(!uid)return msg(el,'先填账号','err');
+  busy(this,true);
+  api('/api/security/freeze',{userId:uid,reason:$('#f-reason').value.trim()||'用户自助紧急冻结'})
+    .then(function(){msg(el,'已冻结。所有在线设备已踢下线，该账号现在禁止登录。','ok')})
+    .catch(function(e){fail(el,e)})
+    .then(function(){busy($('#f-go'),false)});
+};
+
+// —— 解冻 ——
+$('#u-send').onclick=function(){
+  var el=$('#u-msg');msg(el,'');
+  var uid=$('#u-user').value.trim(), mail=$('#u-mail').value.trim();
+  if(!uid||!mail)return msg(el,'账号和注册邮箱都要填','err');
+  busy(this,true);
+  api('/api/security/unfreeze/start',{userId:uid,email:mail})
+    .then(function(j){
+      cur.ticket=j.ticketId;
+      msg(el,'验证码已发到 '+(j.maskedEmail||mail),'ok');
+      $('#u-step2').style.display='block';
+    })
+    .catch(function(e){fail(el,e)})
+    .then(function(){busy($('#u-send'),false)});
+};
+$('#u-go').onclick=function(){
+  var el=$('#u-msg2');msg(el,'');
+  var code=$('#u-code').value.trim(),rc=$('#u-rc').value.trim(),pwd=$('#u-pwd').value;
+  if(!code||!rc||!pwd)return msg(el,'三栏都要填','err');
+  if(pwd.length<8)return msg(el,'新密码至少 8 位','err');
+  busy(this,true);
+  api('/api/security/unfreeze/verify',{ticketId:cur.ticket,code:code,recoveryCode:rc,newPassword:pwd})
+    .then(function(){msg(el,'解冻成功，用新密码回去吧。这枚恢复码已作废。','ok')})
+    .catch(function(e){fail(el,e)})
+    .then(function(){busy($('#u-go'),false)});
+};
+
+// —— 我的账号 ——
+$('#m-send').onclick=function(){
+  var el=$('#m-msg');msg(el,'');
+  var uid=$('#m-user').value.trim(), mail=$('#m-mail').value.trim();
+  if(!uid||!mail)return msg(el,'账号和注册邮箱都要填','err');
+  busy(this,true);
+  api('/api/security/me/start',{userId:uid,email:mail})
+    .then(function(j){cur.ticket=j.ticketId;msg(el,'验证码已发出，收信后填在下面。','ok');$('#m-step2').style.display='block'})
+    .catch(function(e){fail(el,e)})
+    .then(function(){busy($('#m-send'),false)});
+};
+$('#m-login').onclick=function(){
+  var el=$('#m-msg');msg(el,'');
+  var code=$('#m-code').value.trim();
+  if(!code)return msg(el,'填验证码','err');
+  busy(this,true);
+  api('/api/security/me/login',{ticketId:cur.ticket,code:code})
+    .then(function(j){
+      cur.sec=j.secToken;sessionStorage.setItem('chattop.sec',j.secToken);
+      cur.uid=$('#m-user').value.trim();
+      msg(el,'已登录安全中心。','ok');
+      $('#m-panel').style.display='block';
+      loadOverview();
+    })
+    .catch(function(e){fail(el,e)})
+    .then(function(){busy($('#m-login'),false)});
+};
+
+function esc(s){return String(s==null?'':s).replace(/[&<>]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;'}[c]})}
+function fmt(t){if(!t)return '—';try{return new Date(t).toLocaleString('zh-CN')}catch(e){return t}}
+
+function loadOverview(){
+  if(!cur.sec)return;
+  api('/api/security/me/overview?secToken='+encodeURIComponent(cur.sec),null,'GET')
+    .then(function(j){
+      var a=j.account||{};
+      $('#m-acc').innerHTML=''
+        +'<div class="kv"><b>账号</b><span>'+esc(a.username||a.userId||cur.uid)+'</span></div>'
+        +'<div class="kv"><b>邮箱</b><span>'+esc(a.email||'—')+'</span></div>'
+        +'<div class="kv"><b>签名</b><span>'+esc(a.signature||'—')+'</span></div>'
+        +'<div class="kv"><b>状态</b><span>'+(a.frozen?'已冻结':'正常')+'</span></div>'
+        +'<div class="kv"><b>注册时间</b><span>'+esc(fmt(a.createdAt))+'</span></div>';
+      var ds=j.devices||[], es=j.events||[], h='';
+      if(!ds.length)h='<div class="item">没有设备记录</div>';
+      ds.forEach(function(d){
+        h+='<div class="item"><strong>'+esc(d.name||d.deviceId||'未知设备')+'</strong> · 最近 '+esc(fmt(d.lastLogin))+' · IP '+esc(d.lastIp||'—')+'</div>';
+      });
+      $('#m-devices').innerHTML=h;
+      var e2='';
+      if(!es.length)e2='<div class="item">暂无安全事件</div>';
+      es.slice(0,50).forEach(function(v){
+        e2+='<div class="item"><strong>'+esc(v.kind||'事件')+'</strong> '+esc(v.detail||'')+' · '+esc(fmt(v.createdAt))+'</div>';
+      });
+      $('#m-events').innerHTML=e2;
+    })
+    .catch(function(e){
+      if(/token|登录|失效|过期/i.test(e.message)){cur.sec=null;sessionStorage.removeItem('chattop.sec');$('#m-panel').style.display='none'}
+      msg($('#m-msg'),e.message,'err');
+    });
+}
+
+function action(payload,okText){
+  if(!cur.sec)return msg($('#m-action-msg'),'请先登录安全中心','err');
+  payload.secToken=cur.sec;
+  msg($('#m-action-msg'),'处理中…','info');
+  api('/api/security/me/action',payload)
+    .then(function(){msg($('#m-action-msg'),okText,'ok');loadOverview()})
+    .catch(function(e){fail($('#m-action-msg'),e)});
+}
+
+$('#a-pwdgo').onclick=function(){
+  var p=$('#a-pwd').value;
+  if(p.length<8)return msg($('#m-action-msg'),'新密码至少 8 位','err');
+  action({action:'changePassword',newPassword:p},'密码已改，其他设备需要重新登录。');
+};
+$('#a-kick').onclick=function(){action({action:'kickAll'},'已踢全部设备下线。')};
+$('#a-freeze').onclick=function(){action({action:'freeze'},'账号已冻结。之后要走解冻流程。')};
+$('#a-del').onclick=function(){
+  if(!confirm('真的注销？这一步不可恢复。'))return;
+  action({action:'delete'},'账号已注销。');
+};
+$('#a-sendcode').onclick=function(){
+  var mail=$('#a-newmail').value.trim();
+  if(!mail)return msg($('#m-action-msg'),'先填新邮箱','err');
+  api('/api/security/me/sendcode',{secToken:cur.sec,newEmail:mail})
+    .then(function(j){cur.rebind=j.ticketId;msg($('#m-action-msg'),'验证码已发到新邮箱。','ok')})
+    .catch(function(e){fail($('#m-action-msg'),e)});
+};
+$('#a-bindgo').onclick=function(){
+  var code=$('#a-ncode').value.trim(),rc=$('#a-rc').value.trim();
+  if(!cur.rebind)return msg($('#m-action-msg'),'先点「发验证码到新邮箱」','err');
+  if(!code||!rc)return msg($('#m-action-msg'),'验证码和恢复码都要填','err');
+  action({action:'rebindEmail',newEmail:$('#a-newmail').value.trim(),newEmailCode:code,recoveryCode:rc,ticketId:cur.rebind},'新邮箱已生效，用新邮箱才能登录。');
+};
+</script>
+</body>
+</html>
