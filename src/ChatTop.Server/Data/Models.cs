@@ -68,6 +68,19 @@ public class SecurityEvent
     public SecurityEventDto ToDto() => new() { Kind = Kind, Detail = Detail, CreatedAt = CreatedAt };
 }
 
+/// <summary>
+/// 会话密文块：客户端加密后的整段会话记录，服务端只负责保存与分发，解不开内容。
+/// </summary>
+public class ConversationBlob
+{
+    public string Id { get; set; } = "";
+    public string UserId { get; set; } = "";
+    public string ConvKey { get; set; } = "";
+    public long UpdatedAt { get; set; }
+    /// <summary>Base64：版本号(1) + IV(12) + Tag(16) + 密文。</summary>
+    public string Cipher { get; set; } = "";
+}
+
 public interface IStore
 {
     Task<Account?> GetAccountAsync(string userId);
@@ -84,4 +97,10 @@ public interface IStore
 
     Task AddEventAsync(SecurityEvent e);
     Task<List<SecurityEvent>> ListEventsAsync(string userId, int limit);
+
+    // 会话密文（云端备份）
+    Task<ConversationBlob?> GetBlobAsync(string userId, string convKey);
+    Task<List<ConversationBlob>> ListBlobsAsync(string userId);
+    Task UpsertBlobAsync(ConversationBlob blob);
+    Task DeleteBlobAsync(string userId, string convKey);
 }

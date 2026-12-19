@@ -12,6 +12,30 @@ public class MemoryStore : IStore
     private readonly ConcurrentDictionary<string, Device> _devices = new();
     private readonly ConcurrentDictionary<string, MailTicket> _tickets = new();
     private readonly ConcurrentDictionary<string, SecurityEvent> _events = new();
+    private readonly ConcurrentDictionary<string, ConversationBlob> _blobs = new();
+
+    // ---------- 会话密文 ----------
+
+    private static string BlobId(string userId, string convKey) => userId + "|" + convKey;
+
+    public Task<ConversationBlob?> GetBlobAsync(string userId, string convKey) =>
+        Task.FromResult(_blobs.TryGetValue(BlobId(userId, convKey), out var b) ? Clone(b) : null);
+
+    public Task<List<ConversationBlob>> ListBlobsAsync(string userId) =>
+        Task.FromResult(_blobs.Values.Where(b => b.UserId == userId)
+            .OrderBy(b => b.ConvKey).Select(Clone).ToList());
+
+    public Task UpsertBlobAsync(ConversationBlob blob)
+    {
+        _blobs[BlobId(blob.UserId, blob.ConvKey)] = Clone(blob);
+        return Task.CompletedTask;
+    }
+
+    public Task DeleteBlobAsync(string userId, string convKey)
+    {
+        _blobs.TryRemove(BlobId(userId, convKey), out _);
+        return Task.CompletedTask;
+    }
 
     public Task<Account?> GetAccountAsync(string userId) =>
         Task.FromResult(_accounts.TryGetValue(userId, out var a) ? Clone(a) : null);
@@ -72,4 +96,7 @@ public class MemoryStore : IStore
 
     private static SecurityEvent Clone(SecurityEvent e) => new()
     { Id = e.Id, UserId = e.UserId, Kind = e.Kind, Detail = e.Detail, CreatedAt = e.CreatedAt };
+
+    private static ConversationBlob Clone(ConversationBlob b) => new()
+    { Id = b.Id, UserId = b.UserId, ConvKey = b.ConvKey, UpdatedAt = b.UpdatedAt, Cipher = b.Cipher };
 }
