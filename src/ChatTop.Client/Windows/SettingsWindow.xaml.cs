@@ -19,6 +19,7 @@ public partial class SettingsWindow : Window
         IdText.Text = $"{me?.Nickname}（{me?.UserId}）";
         EmailText.Text = me?.Email ?? "";
         StatusText.Text = $"账号状态：{StatusName(me?.Status)}　·　服务器：{Session.Config.ServerUrl}";
+        ShowAvatar(me?.Avatar);
         NickBox.Text = me?.Nickname ?? "";
         SignatureBox.Text = me?.Signature ?? "";
         AutoReplyCheck.IsChecked = me?.AutoReplyEnabled ?? false;
@@ -89,6 +90,52 @@ public partial class SettingsWindow : Window
     {
         TipText.Text = text;
         TipText.Foreground = ok ? System.Windows.Media.Brushes.SeaGreen : System.Windows.Media.Brushes.IndianRed;
+    }
+
+    private void ShowAvatar(string? avatar)
+    {
+        var photo = AvatarStore.Decode(avatar);
+        AvatarBg.Fill = Avatars.For(Session.UserId);
+        AvatarInitial.Text = Session.Nickname.Length > 0 ? Session.Nickname[..1] : "C";
+        AvatarPhotoBrush.ImageSource = photo;
+        AvatarPhoto.Visibility = photo is null ? Visibility.Collapsed : Visibility.Visible;
+        AvatarInitial.Visibility = photo is null ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private async void PickAvatar_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog { Filter = "图片 (*.jpg;*.jpeg;*.png;*.bmp)|*.jpg;*.jpeg;*.png;*.bmp" };
+        if (dialog.ShowDialog() != true) return;
+
+        var base64 = AvatarStore.FromFile(dialog.FileName, out var error);
+        if (string.IsNullOrEmpty(base64)) { Tip(error ?? "这张图用不了", false); return; }
+
+        var r = await Session.Api.PostAsync("/api/account/avatar", new AvatarRequest
+        {
+            Token = Session.Token,
+            Avatar = base64
+        });
+        if (!r.Ok) { Tip(r.Message, false); return; }
+
+        if (Session.Me is not null) Session.Me.Avatar = base64;
+        ShowAvatar(base64);
+        Tip("头像已更新");
+    }
+
+    private async void ClearAvatar_Click(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrEmpty(Session.Me?.Avatar)) { Tip("现在就是默认头像", false); return; }
+
+        var r = await Session.Api.PostAsync("/api/account/avatar", new AvatarRequest
+        {
+            Token = Session.Token,
+            Avatar = ""
+        });
+        if (!r.Ok) { Tip(r.Message, false); return; }
+
+        if (Session.Me is not null) Session.Me.Avatar = "";
+        ShowAvatar("");
+        Tip("已恢复默认头像");
     }
 
     private async void SaveNickname_Click(object sender, RoutedEventArgs e)

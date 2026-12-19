@@ -40,6 +40,34 @@
                         </StackPanel>
                     </Border>
 
+                    <TextBlock Text="头像" FontSize="12" Foreground="{StaticResource SubTextBrush}"
+                               Margin="2,16,0,6" />
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <StackPanel Orientation="Horizontal">
+                                <Grid Width="64" Height="64">
+                                    <Ellipse x:Name="AvatarBg" />
+                                    <TextBlock x:Name="AvatarInitial" Foreground="White" FontSize="24"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    <Ellipse x:Name="AvatarPhoto" Visibility="Collapsed">
+                                        <Ellipse.Fill>
+                                            <ImageBrush x:Name="AvatarPhotoBrush" Stretch="UniformToFill" />
+                                        </Ellipse.Fill>
+                                    </Ellipse>
+                                </Grid>
+                                <StackPanel Margin="14,0,0,0" VerticalAlignment="Center">
+                                    <Button Content="上传新头像" Style="{StaticResource GhostButton}"
+                                            HorizontalAlignment="Left" Click="PickAvatar_Click" />
+                                    <Button Content="恢复默认头像" Style="{StaticResource GhostButton}"
+                                            HorizontalAlignment="Left" Margin="0,8,0,0" Click="ClearAvatar_Click" />
+                                </StackPanel>
+                            </StackPanel>
+                            <TextBlock Text="选一张图就行，程序会自动裁成正方形、压成 128×128 的 JPEG 再上传，最大 24KB。"
+                                       FontSize="10.5" Foreground="{StaticResource SubTextBrush}" Margin="2,10,0,0"
+                                       TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Border>
+
                     <TextBlock Text="昵称（1~20 个字）" FontSize="12" Foreground="{StaticResource SubTextBrush}"
                                Margin="2,16,0,6" />
                     <Border Background="{StaticResource InputBrush}" BorderBrush="{StaticResource LineBrush}"
